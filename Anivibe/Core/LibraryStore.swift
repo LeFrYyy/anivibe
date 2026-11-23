@@ -9,6 +9,7 @@ final class LibraryStore {
     private(set) var continueWatching: [ContinueWatchingItem] = []
     private(set) var errorMessage: String?
     private(set) var isAccountStorageAvailable = true
+    private(set) var visibleAccountID: String?
     /// Счётчик успешных правок библиотеки: вьюхи вешают на него `.sensoryFeedback`.
     /// Нужен потому, что мутации асинхронные и вызываются из разных мест —
     /// вести тактильный отклик из каждой кнопки значило бы дублировать код.
@@ -31,6 +32,7 @@ final class LibraryStore {
 
     func hideVisibleOnAccountFailure() {
         refreshGeneration = UUID(); isAccountStorageAvailable = false; snapshot = .empty; continueWatching = []
+        visibleAccountID = nil
         errorMessage = "Хранилище аккаунта недоступно. Исходные файлы сохранены."
     }
     func allowAccountStorage() { refreshGeneration = UUID(); isAccountStorageAvailable = true }
@@ -43,6 +45,7 @@ final class LibraryStore {
         guard isAccountStorageAvailable, request == refreshGeneration,
               view.accountID == account else { return }
         // Observation otherwise invalidates every dependent list even on a no-op refresh.
+        if visibleAccountID != view.accountID { visibleAccountID = view.accountID }
         if snapshot != view.snapshot { snapshot = view.snapshot }
         if continueWatching != view.continueWatching { continueWatching = view.continueWatching }
         if errorMessage != view.errorMessage { errorMessage = view.errorMessage }
@@ -88,13 +91,6 @@ final class LibraryStore {
         await repository.setFavorite(favorite, for: anime)
         await changed()
         signalChange(favorite ? .success : .light)
-    }
-
-    func remove(_ id: Int) async {
-        guard isAccountStorageAvailable else { return }
-        await repository.remove(animeId: id)
-        await changed()
-        signalChange(.light)
     }
 
     func markCompleted(_ anime: AnimeSnapshot) async {
@@ -147,15 +143,17 @@ final class LibraryStore {
     /// который `LibraryView` показывает в плашке «Удалено — Отменить».
     @discardableResult
     func removeWithUndo(_ id: Int) async -> (() async -> Void)? {
-        guard isAccountStorageAvailable, let entry = snapshot.entry(for: id) else { return nil }
-        await remove(id)
-        let anime = entry.anime
-        let status = entry.status
-        let favorite = entry.isFavorite
+        let account = visibleAccountID
+        guard isAccountStorageAvailable,
+              let removal = await repository.removeWithUndo(animeId: id, accountID: account) else { return nil }
+        await changed()
+        guard isAccountStorageAvailable, visibleAccountID == account else { return nil }
+        signalChange(.light)
         return { [weak self] in
-            guard let self else { return }
-            if let status { await self.setStatus(status, for: anime) }
-            if favorite { await self.setFavorite(true, for: anime) }
+            guard let self, self.isAccountStorageAvailable,
+                  await self.repository.undoRemoval(removal) else { return }
+            await self.changed()
+            self.signalChange(.success)
         }
     }
 }

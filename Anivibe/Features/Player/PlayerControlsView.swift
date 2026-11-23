@@ -80,6 +80,8 @@ struct PlayerControlsView: View {
         HStack(spacing: 44) {
             Button { model.skip(by: -10); interacted() } label: {
                 Image(systemName: "gobackward.10").font(.system(size: 30))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("Назад на 10 секунд")
             Button { model.togglePlay(); interacted() } label: {
@@ -95,6 +97,8 @@ struct PlayerControlsView: View {
             .accessibilityLabel(model.isPlaying ? "Пауза" : "Воспроизвести")
             Button { model.skip(by: 10); interacted() } label: {
                 Image(systemName: "goforward.10").font(.system(size: 30))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("Вперёд на 10 секунд")
         }
@@ -109,19 +113,34 @@ struct PlayerControlsView: View {
                 VideoTimelineSlider(model: model, interacted: interacted)
                 Text(model.duration > 0 ? TimeFormat.string(model.duration) : "--:--").font(.caption.monospacedDigit())
             }
-            HStack(spacing: Theme.Spacing.l) {
-                tracksMenu
-                Button(action: showSources) { Label("Источник", systemImage: "server.rack") }
-                Spacer()
-                Button(action: showEpisodes) { Label("Серии", systemImage: "list.bullet") }
-                if model.hasNextEpisode {
-                    Button(action: model.playNextEpisode) { Label("Далее", systemImage: "forward.end.fill") }
-                        .accessibilityLabel("Следующая серия")
-                }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Spacing.l) { episodeActions }
+                    .labelStyle(.titleAndIcon)
+                HStack(spacing: Theme.Spacing.s) { episodeActions }
+                    .labelStyle(.iconOnly)
             }
             .font(.footnote.weight(.medium))
-            .labelStyle(.titleAndIcon)
         }
+    }
+
+    @ViewBuilder private var episodeActions: some View {
+        Button(action: showSettings) { controlLabel("Звук и субтитры", systemImage: "captions.bubble") }
+        Button(action: showSources) { controlLabel("Источник", systemImage: "server.rack") }
+        Spacer(minLength: 0)
+        Button(action: showEpisodes) { controlLabel("Серии", systemImage: "list.bullet") }
+        if model.hasNextEpisode {
+            Button(action: model.playNextEpisode) {
+                controlLabel("Далее", systemImage: "forward.end.fill")
+            }
+            .accessibilityLabel("Следующая серия")
+        }
+    }
+
+    private func controlLabel(_ title: LocalizedStringKey, systemImage: String) -> some View {
+        Label(title, systemImage: systemImage)
+            .lineLimit(1)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
     }
 
     /// Озвучка (Kodik), качество и скорость воспроизведения.
@@ -153,11 +172,6 @@ struct PlayerControlsView: View {
         return "Качество: авто"
     }
 
-    private var tracksMenu: some View {
-        Button(action: showSettings) {
-            Label("Звук и субтитры", systemImage: "captions.bubble")
-        }
-    }
 }
 
 struct SourcesSheet: View {

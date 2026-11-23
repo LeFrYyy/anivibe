@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import unittest
 ROOT=Path(__file__).resolve().parents[1]
-def text(path):return (ROOT/path).read_text()
+def text(path):return (ROOT/path).read_text(encoding="utf-8")
 spec=importlib.util.spec_from_file_location('canonical_importer',ROOT/'scripts/import_canonical_catalog.py')
 importer=importlib.util.module_from_spec(spec);spec.loader.exec_module(importer)
 
@@ -22,7 +22,7 @@ class CommunitySourceTests(unittest.TestCase):
             self.assertNotIn('truncate ',body.lower());self.assertNotIn('drop table',body.lower())
     def test_every_community_rpc_matches_server_parameter_names(self):
         client=text('Packages/AnivibeCore/Sources/AnivibeCore/Community/SupabaseCommunityService.swift')
-        server='\n'.join(p.read_text() for p in (ROOT/'supabase/migrations').glob('20261014*.sql'))
+        server='\n'.join(p.read_text(encoding="utf-8") for p in (ROOT/'supabase/migrations').glob('20261014*.sql'))
         functions={name:set(re.findall(r'\b(p_\w+)\s+',args)) for name,args in re.findall(r'create (?:or replace )?function public\.(\w+)\(([^)]*)\)',server)}
         for name,body in re.findall(r'(?:decode|rpc)\("(anivibe_\w+)", body: \[([^\n]*)\]',client):
             self.assertIn(name,functions);self.assertEqual(set(re.findall(r'"(p_\w+)"\s*:',body)),functions[name],name)
@@ -76,7 +76,7 @@ class CommunitySourceTests(unittest.TestCase):
         self.assertIn('m.client_id=p_client',body)
         self.assertIn('dt between .1 and rules.heartbeat_max_seconds',body)
     def test_server_clock_never_reads_a_client_testing_guc(self):
-        body='\n'.join(p.read_text() for p in (ROOT/'supabase/migrations').glob('20261014*.sql'))
+        body='\n'.join(p.read_text(encoding="utf-8") for p in (ROOT/'supabase/migrations').glob('20261014*.sql'))
         self.assertNotIn('current_setting(',body);self.assertIn('select clock_timestamp()',body)
         self.assertIn('n at time zone rules.daily_timezone',body)
     def test_importer_keeps_source_identity_and_special_separate(self):

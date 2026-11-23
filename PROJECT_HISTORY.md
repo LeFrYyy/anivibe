@@ -2,6 +2,35 @@
 
 ---
 
+## 2026-11-23 · UX/bugfix-пакет: откат удаления в репозитории, поиск в библиотеке, ретрай пагинации, фиксы плеера
+
+**Направление:** обнова от стороннего агента (Claude) — полировка UX и гонок,
+без смены схемы БД и публичного API поверх `AnivibeCore`.
+
+**Файлы:**
+- `Packages/AnivibeCore/.../LibraryRepository.swift` — `EntryRemoval` + `removeWithUndo(animeId:accountID:)`/`undoRemoval(_:)`: мягкое удаление и откат прямо в репозитории; `nextEditDate` делает `updatedAt` строго новее предыдущей метки (sync кодирует миллисекунды — иначе откат проигрывал LWW удалению).
+- `Anivibe/Core/LibraryStore.swift` — `visibleAccountID`; `removeWithUndo` переведён на репозиторный откат вместо повторной установки статуса/избранного; `remove(_:)` убран за ненадобностью.
+- `Anivibe/Features/Library/LibraryView.swift` — `.searchable` «Поиск в разделе» по спискам и истории; пикер секций докручивает выбранный чип (ScrollViewReader); empty-state «Ничего не найдено» со сбросом; фикс прогресса строки (`lastEpisode > 0`, формула watched); undo-плашка гаснет при смене аккаунта.
+- `Anivibe/Features/Catalog/CatalogViewModel.swift` — `pageLoadFailed` + публичный `loadMore(catalog:)` для ретрая догрузки; страницы грузятся по `loadedQuery` (запросу, отдавшему текущую выдачу), а не по уже изменённому `query`; `.empty` только когда пусто и страниц нет; `randomTitle(exchanging:)`/`canPickAnotherTitle` — рандом без повтора показанного.
+- `Anivibe/Features/Catalog/CatalogView.swift`, `CatalogExtras.swift` — кнопка повтора догрузки при `pageLoadFailed`, рандомайзер с исключением текущего варианта.
+- `Anivibe/Features/Player/PlayerViewModel.swift` — при смене источника сбрасывает item-обсерверы и `replaceCurrentItem(with: nil)`; `itemBecameReady` дополнительно требует `phase == .preparing` (гонка готовности старого item).
+- `Anivibe/Features/Player/PlayerControlsView.swift` — зоны 44 pt у ±10 с и кнопок ряда действий; `ViewThatFits`: на узком экране ряд схлопывается в icon-only; хелпер `controlLabel`.
+- `Anivibe/Features/AnimeDetails/AnimeDetailsView.swift` — `ShareLink` на anilist.co в тулбаре; сердечко избранного с `.symbolEffect(.replace)`.
+- `Anivibe/Features/Home/HomeView.swift` — галка «просмотрено» у серий с fade-переходом; в редакторе папки кнопка закрытия 44 pt в ряду с полем имени.
+- `Anivibe/Features/Catalog/FilterSheet.swift` — сброс драфта через `CatalogQuery(perPage:)`; перестановка годов from>to применяется к копии `updated`; нижняя граница года `max(1960, …)`.
+- `Anivibe/DesignSystem/Theme.swift` + `AccentColor.colorset` — `Theme.accent` читает ассет `AccentColor` (тёмный теперь 0x927AFF); светлые `secondaryAccent`/`success` затемнены под контраст AA.
+- `Anivibe/Features/Settings/SettingsView.swift` — hex из ColorPicker с clamp/round и проверкой `isFinite` (NaN/∞ давали мусорный акцент).
+- `.github/workflows/ios.yml` — `test_flat_design.py` снова включён в CI.
+- `scripts/test_flat_design.py` (~переписан), `test_motion_performance.py`, `test_kodik_routing.py`, `test_build_scripts.py`, `test_community_source.py`, `test_update_20261025.py`, `check_project.py` — контракты обновлены под новые состояния.
+- `Packages/AnivibeCore/Tests/.../LibraryTests.swift` — +50 строк тестов removeWithUndo/undoRemoval.
+- `CLAUDE.md` (нов.) — правила агента для проекта.
+
+**БД/API/стейт:** схема не менялась. `updatedAt` теперь монотонно растёт — LWW на Supabase корректно различает удаление и его откат.
+
+**Нюансы:** локально `PYTHONUTF8=1 python scripts/test_*.py` — 10/10 зелёные. Swift на Windows не компилируется — проверка раном `ios.yml`.
+
+---
+
 ## 2026-11-20 · UX-пакет: хаптика, жесты, пустые состояния, отмена удаления
 
 **Направление:** закрыть список UX-замечаний (пп.1–9 из `tasks3.txt`), не трогая

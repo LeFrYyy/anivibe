@@ -27,7 +27,12 @@ struct SettingsView: View {
                 ColorPicker("Свой цвет", selection: Binding(get: { Theme.accent }, set: { color in
                     var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
                     guard UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a) else { return }
-                    settings.accentHex = String(format: "%02X%02X%02X", Int(r * 255), Int(g * 255), Int(b * 255))
+                    let channels = [r, g, b]
+                    guard channels.allSatisfy(\.isFinite) else { return }
+                    settings.accentHex = channels.map { component in
+                        let byte = Int((min(1, max(0, component)) * 255).rounded())
+                        return String(format: "%02X", byte)
+                    }.joined()
                 }), supportsOpacity: false)
                 Text("Предварительный просмотр").padding().frame(maxWidth: .infinity)
                     .background(Theme.accent, in: RoundedRectangle(cornerRadius: 10)).foregroundStyle(Theme.onAccent)

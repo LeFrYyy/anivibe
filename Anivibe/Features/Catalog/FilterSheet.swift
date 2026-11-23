@@ -9,7 +9,7 @@ struct FilterSheet: View {
     @State private var draft = CatalogQuery()
 
     private var years: [Int] {
-        let current = Calendar.current.component(.year, from: Date()) + 1
+        let current = max(1960, Calendar.current.component(.year, from: Date()) + 1)
         return Array((1960...current).reversed())
     }
 
@@ -62,20 +62,19 @@ struct FilterSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Сбросить") {
-                        draft.genres = []; draft.yearFrom = nil; draft.yearTo = nil; draft.status = nil; draft.formats = []; draft.sort = .popularity
+                        draft = CatalogQuery(perPage: draft.perPage)
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Готово") {
-                        let search = query.search
-                        let from = draft.yearFrom, to = draft.yearTo
-                        query = draft
-                        query.search = search
+                        var updated = draft
+                        updated.search = query.search
                         // Перевёрнутый диапазон доводим до корректного, иначе он молча ничего не найдёт.
-                        if let from, let to, from > to {
-                            query.yearFrom = to
-                            query.yearTo = from
+                        if let from = updated.yearFrom, let to = updated.yearTo, from > to {
+                            updated.yearFrom = to
+                            updated.yearTo = from
                         }
+                        query = updated
                         apply()
                         dismiss()
                     }

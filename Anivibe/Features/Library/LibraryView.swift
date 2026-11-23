@@ -32,6 +32,7 @@ struct LibraryView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var selectionNamespace
     @State private var section: LibrarySection = .list(.watching)
+    @State private var search = ""
     @State private var confirmClear = false
     @State private var undoMessage: String?
     @State private var undoRestore: (() async -> Void)?
@@ -60,42 +61,21 @@ struct LibraryView: View {
     }
 
     private var libraryContent: some View {
-        let counts = sectionCounts
-        return Group {
+        Group {
             VStack(spacing: 0) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Theme.Spacing.s) {
-                        ForEach(LibrarySection.allCases) { s in
-                            Button {
-                                section = s
-                            } label: {
-                                Text("\(s.title) (\(counts[s, default: 0]))")
-                                    .font(.subheadline.weight(.medium))
-                                    .lineLimit(1)
-                                    .padding(.horizontal, 14).frame(minHeight: 44)
-                                    .background {
-                                        Capsule().fill(Theme.surfaceElevated)
-                                        if section == s {
-                                            Capsule().fill(Theme.accent)
-                                                .matchedGeometryEffect(id: "library.selection", in: selectionNamespace)
-                                        }
-                                    }
-                                    .foregroundStyle(section == s ? Theme.onAccent : Theme.textPrimary)
-                            }
-                            .buttonStyle(PosterPressStyle())
-                            .accessibilityAddTraits(section == s ? .isSelected : [])
-                        }
-                    }
-                    .animation(AppMotion.selection(reduceMotion: reduceMotion), value: section)
-                    .padding(.horizontal, Theme.Spacing.l)
-                    .padding(.vertical, Theme.Spacing.s)
+                sectionPicker
+                ZStack {
+                    content
+                        .id(section)
+                        .transition(.opacity)
                 }
-                content
-                    .animation(AppMotion.fade(reduceMotion: reduceMotion), value: section)
+                .animation(AppMotion.fade(reduceMotion: reduceMotion), value: section)
+                .scrollDismissesKeyboard(.interactively)
             }
             .refreshable { await library.refresh() }
             .screenBackground()
             .navigationTitle("Библиотека")
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск в разделе")
             // Лёгкий отклик на любую правку библиотеки: добавление, оценку,
             // избранное. Триггер — счётчик в сторе, поэтому вызывается один раз
             // на мутацию, а не из каждой кнопки.
@@ -115,13 +95,53 @@ struct LibraryView: View {
                 }
             }
             .animation(AppMotion.panel(reduceMotion: reduceMotion), value: undoMessage)
+            .onChange(of: library.visibleAccountID) { _, _ in dismissUndo() }
             .toolbar {
                 if section == .history && !library.snapshot.history.isEmpty {
                     Button("Очистить") { confirmClear = true }
                 }
             }
-            .confirmationDialog("Очистить историю просмотров?", isPresented: $confirmClear, titleVisibility: .visible) {
+            .confirmationDialog("Очистить всю историю просмотров?", isPresented: $confirmClear, titleVisibility: .visible) {
                 Button("Очистить", role: .destructive) { Task { await library.clearHistory() } }
+            }
+        }
+    }
+
+    private var sectionPicker: some View {
+        let counts = sectionCounts
+        return ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Theme.Spacing.s) {
+                    ForEach(LibrarySection.allCases) { item in
+                        Button {
+                            section = item
+                        } label: {
+                            Text("\(item.title) (\(counts[item, default: 0]))")
+                                .font(.subheadline.weight(.medium))
+                                .lineLimit(1)
+                                .padding(.horizontal, 14).frame(minHeight: 44)
+                                .background {
+                                    Capsule().fill(Theme.surfaceElevated)
+                                    if section == item {
+                                        Capsule().fill(Theme.accent)
+                                            .matchedGeometryEffect(id: "library.selection", in: selectionNamespace)
+                                    }
+                                }
+                                .foregroundStyle(section == item ? Theme.onAccent : Theme.textPrimary)
+                        }
+                        .buttonStyle(PosterPressStyle())
+                        .accessibilityAddTraits(section == item ? .isSelected : [])
+                        .id(item)
+                    }
+                }
+                .animation(AppMotion.selection(reduceMotion: reduceMotion), value: section)
+                .padding(.horizontal, Theme.Spacing.l)
+                .padding(.vertical, Theme.Spacing.s)
+            }
+            .onChange(of: section, initial: true) { previous, selected in
+                withAnimation(AppMotion.selection(reduceMotion: reduceMotion || previous == selected)) {
+                    proxy.scrollTo(selected, anchor: .center)
+                }
             }
         }
     }
@@ -170,17 +190,32 @@ struct LibraryView: View {
         }
     }
 
-    @ViewBuilder private func entriesList(_ entries: [LibraryEntry], for currentSection: LibrarySection) -> some View {
-        if entries.isEmpty {
-            let empty = emptyMeta(for: currentSection)
-            EmptyStateView(systemImage: empty.icon, title: empty.title, message: empty.message,
-                           actionTitle: "Перейти в каталог") {
-                onOpenCatalog?()
+    private var searchTerm: String {
+        search.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    @ViewBuilder private func emptyContent(for section: LibrarySection, searching: Bool) -> some View {
+        Group {
+            if searching {
+                EmptyStateView(systemImage: "magnifyingglass", title: "Ничего не найдено",
+                               actionTitle: "Сбросить поиск") { search = "" }
+            } else {
+                let empty = emptyMeta(for: section)
+                EmptyStateView(systemImage: empty.icon, title: empty.title, message: empty.message,
+                               actionTitle: "Перейти в каталог", action: onOpenCatalog)
             }
-            .frame(maxHeight: .infinity)
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    @ViewBuilder private func entriesList(_ entries: [LibraryEntry], for currentSection: LibrarySection) -> some View {
+        let term = searchTerm
+        let visibleEntries = term.isEmpty ? entries : entries.filter { $0.anime.title.localizedStandardContains(term) }
+        if visibleEntries.isEmpty {
+            emptyContent(for: currentSection, searching: !term.isEmpty)
         } else {
             List {
-                ForEach(entries) { entry in
+                ForEach(visibleEntries) { entry in
                     NavigationLink(value: entry.anime) { LibraryRow(entry: entry) }
                         .swipeActions {
                             let removingFavorite = currentSection == .favorites || entry.status == nil
@@ -227,13 +262,11 @@ struct LibraryView: View {
     }
 
     @ViewBuilder private var historyList: some View {
-        let history = library.snapshot.history
+        let term = searchTerm
+        let items = library.snapshot.history
+        let history = term.isEmpty ? items : items.filter { $0.anime.title.localizedStandardContains(term) }
         if history.isEmpty {
-            EmptyStateView(systemImage: "clock", title: "История пуста", message: "Здесь появятся просмотренные серии.",
-                           actionTitle: "Перейти в каталог") {
-                onOpenCatalog?()
-            }
-            .frame(maxHeight: .infinity)
+            emptyContent(for: .history, searching: !term.isEmpty)
         } else {
             List {
                 ForEach(history) { item in
@@ -276,12 +309,12 @@ private struct LibraryRow: View {
                     if entry.isFavorite { Image(systemName: "heart.fill").foregroundStyle(Theme.accent) }
                 }
                 .font(.caption).foregroundStyle(Theme.textSecondary)
-                if let last = entry.lastEpisode {
+                if let last = entry.lastEpisode, last > 0 {
                     let p = library.snapshot.latestProgress(animeId: entry.id, episode: last)
                     Text("Серия \(last)" + (entry.anime.episodeCount.map { " из \($0)" } ?? "") + (p.map { $0.isFinished ? " · просмотрена" : " · \($0.percent)%" } ?? ""))
                         .font(.caption).foregroundStyle(Theme.textSecondary)
                     if let total = entry.anime.episodeCount, total > 0 {
-                        let watched = Double(last - ((p?.isFinished ?? false) ? 0 : 1)) + ((p?.isFinished ?? false) ? 0 : (p?.fraction ?? 0))
+                        let watched = p?.isFinished == true ? Double(last) : Double(last) - 1 + (p?.fraction ?? 0)
                         ProgressBar(value: watched / Double(total)).frame(height: 3).frame(maxWidth: 160)
                     }
                 }

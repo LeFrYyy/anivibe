@@ -91,6 +91,16 @@ struct AnimeDetailsView: View {
         .screenBackground()
         .navigationTitle(anime.title.preferred)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let url = URL(string: "https://anilist.co/anime/\(anime.id)") {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ShareLink(item: url) {
+                        Label("Поделиться аниме", systemImage: "square.and.arrow.up")
+                            .labelStyle(.iconOnly)
+                    }
+                }
+            }
+        }
         .task { await model.load(catalog: env.catalog) }
         .fullScreenCover(item: $playback) { request in
             PlayerScreen(request: request)
@@ -136,7 +146,8 @@ struct AnimeDetailsView: View {
     private var episodes: [Episode] { model.episodeList?.episodes ?? [] }
 
     private var actions: some View {
-        VStack(spacing: Theme.Spacing.m) {
+        let isFavorite = library.isFavorite(anime.id)
+        return VStack(spacing: Theme.Spacing.m) {
             // Озвучка выбирается до просмотра; ждём полные данные тайтла (нужен ID Shikimori).
             if case .loaded = model.phase, let kodik = env.kodik {
                 KodikVoicePicker(anime: anime, client: kodik, model: kodikModel)
@@ -161,9 +172,14 @@ struct AnimeDetailsView: View {
                 Button {
                     Task { await library.toggleFavorite(anime.snapshot) }
                 } label: {
-                    Label(library.isFavorite(anime.id) ? "В избранном" : "В избранное",
-                          systemImage: library.isFavorite(anime.id) ? "heart.fill" : "heart")
-                        .frame(maxWidth: .infinity)
+                    Label {
+                        Text(isFavorite ? "В избранном" : "В избранное")
+                    } icon: {
+                        Image(systemName: isFavorite ? "heart.fill" : "heart")
+                            .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                            .animation(AppMotion.selection(reduceMotion: reduceMotion), value: isFavorite)
+                    }
+                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
 
@@ -420,22 +436,29 @@ struct AnimeDetailsView: View {
 }
 
 struct EpisodeRow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let episode: Episode
     let progress: WatchProgress?
     let play: () -> Void
     let toggleWatched: (Bool) -> Void
 
+    private var isWatched: Bool { progress?.isFinished == true }
+
     var body: some View {
         Button(action: play) {
             HStack(spacing: Theme.Spacing.m) {
                 ZStack {
-                    Circle().fill(Theme.surfaceElevated).frame(width: 36, height: 36)
-                    if progress?.isFinished == true {
+                    if isWatched {
                         Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(Theme.success)
+                            .transition(.opacity)
                     } else {
                         Text("\(episode.number)").font(.footnote.weight(.semibold).monospacedDigit())
+                            .transition(.opacity)
                     }
                 }
+                .frame(width: 36, height: 36)
+                .background(Theme.surfaceElevated, in: Circle())
+                .animation(AppMotion.fade(reduceMotion: reduceMotion), value: isWatched)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(episode.title ?? "Серия \(episode.number)")
                         .font(.subheadline.weight(.medium))
@@ -458,13 +481,13 @@ struct EpisodeRow: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            if progress?.isFinished == true {
+            if isWatched {
                 Button("Отметить как непросмотренную") { toggleWatched(false) }
             } else {
                 Button("Отметить как просмотренную") { toggleWatched(true) }
             }
         }
-        .accessibilityLabel("Серия \(episode.number)\(episode.title.map { ", \($0)" } ?? "")\(progress?.isFinished == true ? ", просмотрено" : "")")
+        .accessibilityLabel("Серия \(episode.number)\(episode.title.map { ", \($0)" } ?? "")\(isWatched ? ", просмотрено" : "")")
         .accessibilityHint("Воспроизвести")
     }
 }

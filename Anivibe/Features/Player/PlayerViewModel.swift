@@ -224,7 +224,6 @@ final class PlayerViewModel {
 
     private func play(candidate: SourceCandidate) async {
         guard !Task.isCancelled, !isTornDown else { return }
-        endSpeedBoost()
         if phase == .searchingSources, sharedWatch == nil,
            candidate.providerID == KodikProvider.providerID, let episode = candidate.episode {
             // Registry/catalogue playback must read the same source-scoped key as
@@ -233,7 +232,9 @@ final class PlayerViewModel {
             let saved = library.progress(anime.id, episode: identity.number, sourceKey: identity.id)
             startPosition = (saved?.isFinished ?? true) ? 0 : saved?.position ?? 0
         }
+        clearItemObservers()
         player.pause()
+        player.replaceCurrentItem(with: nil)
         source = nil
         hasActuallyPlayed = false
         activeCandidate = candidate
@@ -440,14 +441,14 @@ final class PlayerViewModel {
 
     private func itemBecameReady(_ item: AVPlayerItem) async {
         let loadedDuration = try? await item.asset.load(.duration)
-        guard player.currentItem === item, !isTornDown else { return }
+        guard player.currentItem === item, !isTornDown, phase == .preparing else { return }
         if let d = loadedDuration, d.seconds.isFinite { duration = d.seconds }
         await loadTracks(for: item)
-        guard player.currentItem === item, !isTornDown else { return }
+        guard player.currentItem === item, !isTornDown, phase == .preparing else { return }
         if startPosition > 0 {
             let target = duration > 0 ? min(startPosition, max(0, duration - 0.1)) : startPosition
             let succeeded = await player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-            guard player.currentItem === item, !isTornDown else { return }
+            guard player.currentItem === item, !isTornDown, phase == .preparing else { return }
             guard succeeded else { phase = .failed("Не удалось восстановить позицию. Повторите загрузку."); return }
             currentTime = target
         }
@@ -619,8 +620,8 @@ final class PlayerViewModel {
     private func performSeek(to seconds: Double) {
         guard !isTornDown, phase == .ready, seconds.isFinite, let item = player.currentItem else { return }
         endSpeedBoost()
-        let upper = duration > 0 ? duration : seconds
-        let target = min(max(0, seconds), upper)
+        let nonnegativeTime = max(0, seconds)
+        let target = duration > 0 ? min(nonnegativeTime, duration) : nonnegativeTime
         let requestID = UUID()
         seekGeneration = requestID
         item.cancelPendingSeeks()

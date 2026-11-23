@@ -20,14 +20,14 @@ check(info['AnivibeSupabaseURL'] == '$(ANIVIBE_SUPABASE_URL)', 'Supabase URL bui
 check(info['AnivibeSupabaseAnonKey'] == '$(ANIVIBE_SUPABASE_ANON_KEY)', 'API key build setting not connected')
 check(any('anivibe' in entry.get('CFBundleURLSchemes', []) for entry in info.get('CFBundleURLTypes', [])), 'Missing native OAuth URL scheme')
 for path in ROOT.glob('Anivibe/**/*.json'):
-    json.loads(path.read_text())
-base = (ROOT / 'Config/Anivibe.xcconfig').read_text()
+    json.loads(path.read_text(encoding="utf-8"))
+base = (ROOT / 'Config/Anivibe.xcconfig').read_text(encoding="utf-8")
 check(base.index('#include "Supabase.xcconfig"') < base.index('#include? "Secrets.xcconfig"'), 'Incorrect config override order')
-settings = (ROOT / 'Anivibe/App/AppSettings.swift').read_text().split('    init(', 1)[1]
+settings = (ROOT / 'Anivibe/App/AppSettings.swift').read_text(encoding="utf-8").split('    init(', 1)[1]
 check(settings.index('Theme.palette.hex = accentHex') > settings.index('anilibriaEnabled ='), 'Theme read before settings initialized')
-background = (ROOT / 'Anivibe/Features/Settings/BackgroundSettings.swift').read_text()
+background = (ROOT / 'Anivibe/Features/Settings/BackgroundSettings.swift').read_text(encoding="utf-8")
 check('catch { if !Task.isCancelled { self.error =' in background, 'Unqualified error assignment in catch')
-auth = (ROOT / 'Packages/AnivibeCore/Sources/AnivibeCore/Sync/SupabaseAuthClient.swift').read_text()
+auth = (ROOT / 'Packages/AnivibeCore/Sources/AnivibeCore/Sync/SupabaseAuthClient.swift').read_text(encoding="utf-8")
 check('bearer ?? config.anonKey' not in auth, 'API key must not be used as user Bearer')
 check(len(list((ROOT / 'supabase/migrations').glob('*.sql'))) >= 4, 'Expected library and profile/friend migrations')
 
@@ -44,11 +44,11 @@ check(widget_info.get('NSExtension', {}).get('NSExtensionPointIdentifier') == 'c
       'Widget extension point must be com.apple.widgetkit-extension')
 
 # Схема anivibe://anime/<id> из виджета обязана открываться приложением.
-core_snapshot = (ROOT / 'Packages/AnivibeCore/Sources/AnivibeCore/Models/WidgetSnapshot.swift').read_text()
+core_snapshot = (ROOT / 'Packages/AnivibeCore/Sources/AnivibeCore/Models/WidgetSnapshot.swift').read_text(encoding="utf-8")
 check('anivibe://anime/' in core_snapshot, 'WidgetSnapshot must build the anivibe://anime/<id> deep link')
-app_delegate = (ROOT / 'Anivibe/App/AnivibeApp.swift').read_text()
+app_delegate = (ROOT / 'Anivibe/App/AnivibeApp.swift').read_text(encoding="utf-8")
 check('onOpenURL' in app_delegate, 'App must handle deep links via onOpenURL')
-router = (ROOT / 'Anivibe/Core/DeepLinkRouter.swift').read_text()
+router = (ROOT / 'Anivibe/Core/DeepLinkRouter.swift').read_text(encoding="utf-8")
 check('WidgetSnapshot.animeID(from: url)' in router, 'DeepLinkRouter must reuse WidgetSnapshot URL parsing')
 
 # App Group должен совпадать в модели, обоих entitlements и xcconfig.
@@ -56,17 +56,17 @@ groups = set()
 for relative in ['Config/Anivibe.entitlements', 'Config/AnivibeWidget.entitlements']:
     with (ROOT / relative).open('rb') as stream:
         groups.update(plistlib.load(stream).get('com.apple.security.application-groups', []))
-config_text = (ROOT / 'Config/Anivibe.xcconfig').read_text()
+config_text = (ROOT / 'Config/Anivibe.xcconfig').read_text(encoding="utf-8")
 for group in groups:
     check(f'ANIVIBE_APP_GROUP = {group}' in config_text, 'App Group not declared in Anivibe.xcconfig: ' + group)
     check(f'"{group}"' in core_snapshot, 'WidgetSnapshot appGroupIdentifier mismatch: ' + group)
 check(len(groups) == 1, 'App and widget must share exactly one App Group')
 
 # Сгенерированный проект обязан содержать и встраивать расширение.
-pbxproj = (ROOT / 'Anivibe.xcodeproj/project.pbxproj').read_text()
+pbxproj = (ROOT / 'Anivibe.xcodeproj/project.pbxproj').read_text(encoding="utf-8")
 check('AnivibeWidgetExtension.appex in Embed App Extensions' in pbxproj, 'Widget extension not embedded into the app')
 check('com.apple.product-type.app-extension' in pbxproj, 'Widget target must be an app extension')
-config_file = (ROOT / 'Config/Anivibe.xcconfig').read_text()
+config_file = (ROOT / 'Config/Anivibe.xcconfig').read_text(encoding="utf-8")
 check('ANIVIBE_WIDGET_BUNDLE_ID = ' in config_file, 'Widget bundle id variable must be defined in Anivibe.xcconfig')
 widget_bundle = config_file.split('ANIVIBE_WIDGET_BUNDLE_ID = ', 1)[1].splitlines()[0].strip()
 app_bundle = config_file.split('\nPRODUCT_BUNDLE_IDENTIFIER = ', 1)[1].splitlines()[0].strip()

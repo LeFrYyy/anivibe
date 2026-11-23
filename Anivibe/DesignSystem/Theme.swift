@@ -18,7 +18,7 @@ enum Theme {
     static let textSecondary = Color(light: 0x5E5E6B, dark: 0xA0A0AE)
     static var accent: Color {
         if let hex = palette.hex, let color = UIColor(hexString: hex) { return Color(color) }
-        return Color(light: 0x5B3FE0, dark: 0x8467FF)
+        return Color("AccentColor")
     }
     static var onAccent: Color {
         guard let hex = palette.hex, let color = UIColor(hexString: hex) else { return Color(light: 0xFFFFFF, dark: 0x000000) }
@@ -28,9 +28,9 @@ enum Theme {
         let luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
         return luminance > 0.179 ? .black : .white
     }
-    static let secondaryAccent = Color(light: 0x0E8FC2, dark: 0x5CC8F2)
+    static let secondaryAccent = Color(light: 0x007099, dark: 0x5CC8F2)
     static let danger = Color(light: 0xC62E3A, dark: 0xFF6B6B)
-    static let success = Color(light: 0x1E8E5A, dark: 0x4CD18F)
+    static let success = Color(light: 0x187548, dark: 0x4CD18F)
 
     enum Spacing {
         static let xs: CGFloat = 4

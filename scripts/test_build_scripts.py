@@ -21,7 +21,7 @@ class BuildConfigTests(unittest.TestCase):
             env.update(values)
             result = subprocess.run([sys.executable, str(script)], env=env, capture_output=True, text=True)
             file = root / 'Config/Secrets.xcconfig'
-            return result, file.read_text() if file.exists() else None
+            return result, file.read_text(encoding="utf-8") if file.exists() else None
     def test_empty_environment_preserves_defaults(self):
         result, contents = self.run_config()
         self.assertEqual(result.returncode, 0)

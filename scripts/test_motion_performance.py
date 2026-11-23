@@ -13,7 +13,7 @@ def source(relative):
 
 class MotionPerformanceSourceTests(unittest.TestCase):
     def test_no_routine_navigation_haptics(self):
-        swift = "\n".join(path.read_text() for path in (ROOT / "Anivibe").rglob("*.swift"))
+        swift = "\n".join(path.read_text(encoding="utf-8") for path in (ROOT / "Anivibe").rglob("*.swift"))
         # Хаптику разрешено использовать только на осмысленных действиях, а не на
         # навигации. Раньше это выражалось жёстким «ровно один .sensoryFeedback»,
         # но с появлением отклика на правки библиотеки и тир-листа счётчик устарел.
@@ -35,13 +35,13 @@ class MotionPerformanceSourceTests(unittest.TestCase):
                 )
 
     def test_no_endless_edit_mode_animation(self):
-        swift = "\n".join(path.read_text() for path in (ROOT / "Anivibe").rglob("*.swift"))
+        swift = "\n".join(path.read_text(encoding="utf-8") for path in (ROOT / "Anivibe").rglob("*.swift"))
         self.assertNotIn(".repeatForever(", swift)
         self.assertNotIn("wiggle = true", swift)
 
     def test_every_explicit_ui_animation_uses_motion_policy(self):
         for path in (ROOT / "Anivibe").rglob("*.swift"):
-            for line in path.read_text().splitlines():
+            for line in path.read_text(encoding="utf-8").splitlines():
                 if "withAnimation(" in line or ".animation(" in line:
                     self.assertIn("AppMotion.", line, str(path.relative_to(ROOT)) + ": " + line)
 
@@ -127,6 +127,16 @@ class MotionPerformanceSourceTests(unittest.TestCase):
         self.assertIn("known.insert($0.id).inserted", pagination)
         self.assertNotIn("self?.isLoadingMore = false", pagination)
 
+    def test_catalog_pagination_can_resume_without_another_poster_appearing(self):
+        view = source("Anivibe/Features/Catalog/CatalogView.swift")
+        model = source("Anivibe/Features/Catalog/CatalogViewModel.swift")
+        self.assertIn("self.loadedQuery = searchQuery", model)
+        self.assertIn("let searchQuery = loadedQuery.withPage(page + 1)", model)
+        self.assertIn("uniqueItems.isEmpty && !page.hasNextPage", model)
+        footer = view.split("private var paginationFooter:", 1)[1].split("private func posterLink", 1)[0]
+        self.assertIn("model.pageLoadFailed", footer)
+        self.assertIn("model.loadMore(catalog: env.catalog)", footer)
+
     def test_cached_catalog_index_decodes_off_main(self):
         model = source("Anivibe/Features/Catalog/CatalogViewModel.swift")
         cached = model.split("func loadCachedAnime(", 1)[1].split("func resetFilters()", 1)[0]
@@ -178,6 +188,21 @@ class MotionPerformanceSourceTests(unittest.TestCase):
         self.assertIn("if !finished", seek)
         observers = player.split("private func observe(item:", 1)[1].split("private func observeApp()", 1)[0]
         self.assertGreaterEqual(observers.count("self.player.currentItem === item"), 7)
+
+    def test_seek_keeps_nonnegative_position_with_unknown_duration(self):
+        player = source("Anivibe/Features/Player/PlayerViewModel.swift")
+        seek = player.split("private func performSeek(", 1)[1].split("func sharedPause()", 1)[0]
+        self.assertIn("let nonnegativeTime = max(0, seconds)", seek)
+        self.assertIn("duration > 0 ? min(nonnegativeTime, duration) : nonnegativeTime", seek)
+
+    def test_source_switch_invalidates_old_item_before_fetching_link(self):
+        player = source("Anivibe/Features/Player/PlayerViewModel.swift")
+        play = player.split("private func play(candidate:", 1)[1].split("private func load(_ source:", 1)[0]
+        remove_item = play.index("player.replaceCurrentItem(with: nil)")
+        self.assertLess(play.index("clearItemObservers()"), remove_item)
+        self.assertLess(remove_item, play.index("await "))
+        ready = player.split("private func itemBecameReady(", 1)[1].split("// MARK: - Tracks", 1)[0]
+        self.assertEqual(ready.count("guard player.currentItem === item, !isTornDown, phase == .preparing"), 3)
 
     def test_drag_does_not_restart_hide_timer_for_every_pixel(self):
         controls = source("Anivibe/Features/Player/PlayerControlsView.swift")

@@ -88,11 +88,46 @@ public actor LibraryRepository {
     /// Удаляет тайтл из всех списков (мягко — для синхронизации).
     public func remove(animeId: Int) {
         guard let i = state.entries.firstIndex(where: { $0.anime.id == animeId }) else { return }
+        markRemoved(at: i)
+    }
+
+    public struct EntryRemoval: Sendable {
+        fileprivate let accountID: String?
+        fileprivate let entry: LibraryEntry
+        fileprivate let deletedAt: Date
+    }
+
+    public func removeWithUndo(animeId: Int, accountID: String?) -> EntryRemoval? {
+        guard accountID == activeAccountID,
+              let index = state.entries.firstIndex(where: { $0.id == animeId && !$0.isDeleted && !$0.isEmpty }) else { return nil }
+        let entry = state.entries[index]
+        markRemoved(at: index)
+        return EntryRemoval(accountID: accountID, entry: entry, deletedAt: state.entries[index].updatedAt)
+    }
+
+    /// Restores the entry only while the deletion still represents its latest edit.
+    public func undoRemoval(_ removal: EntryRemoval) -> Bool {
+        guard removal.accountID == activeAccountID,
+              let index = state.entries.firstIndex(where: { $0.id == removal.entry.id }),
+              state.entries[index].isDeleted, state.entries[index].updatedAt == removal.deletedAt else { return false }
+        var restored = removal.entry
+        restored.updatedAt = nextEditDate(now(), after: removal.deletedAt)
+        state.entries[index] = restored
+        persist()
+        return true
+    }
+
+    private func markRemoved(at i: Int) {
         state.entries[i].status = nil
         state.entries[i].isFavorite = false
         state.entries[i].isDeleted = true
-        state.entries[i].updatedAt = now()
+        state.entries[i].updatedAt = nextEditDate(now(), after: state.entries[i].updatedAt)
         persist()
+    }
+
+    private func nextEditDate(_ proposed: Date, after date: Date) -> Date {
+        // Sync encodes timestamps with millisecond precision.
+        max(proposed, date.addingTimeInterval(0.001))
     }
 
     /// Отметить весь тайтл просмотренным.
@@ -328,7 +363,7 @@ public actor LibraryRepository {
             entry.anime = anime
             entry.isDeleted = false
             change(&entry)
-            entry.updatedAt = t
+            entry.updatedAt = updatedAt ?? nextEditDate(t, after: entry.updatedAt)
             state.entries[i] = entry
         } else {
             var entry = LibraryEntry(anime: anime, updatedAt: t)

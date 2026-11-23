@@ -542,14 +542,23 @@ struct FolderOverlay: View {
             ZStack {
                 if let collection = env.collections.collection(collectionID) {
                     VStack(spacing: Theme.Spacing.l) {
-                        TextField("Название папки", text: $name)
-                            .font(.title.bold())
-                            .multilineTextAlignment(.center)
-                            .foregroundStyle(Theme.textPrimary)
-                            .focused($nameFocused)
-                            .submitLabel(.done)
-                            .onSubmit { commitName() }
-                            .padding(.horizontal, Theme.Spacing.xl)
+                        HStack(spacing: Theme.Spacing.s) {
+                            TextField("Название папки", text: $name)
+                                .font(.title.bold())
+                                .foregroundStyle(Theme.textPrimary)
+                                .focused($nameFocused)
+                                .submitLabel(.done)
+                                .onSubmit { commitName() }
+                            Button(action: close) {
+                                Image(systemName: "xmark")
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(Theme.textSecondary)
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(FolderPressStyle())
+                            .accessibilityLabel("Закрыть папку")
+                        }
                         panel(collection, maxHeight: panelHeight)
 
                         HStack(spacing: Theme.Spacing.m) {
@@ -591,6 +600,9 @@ struct FolderOverlay: View {
         .onDisappear {
             // A backdrop tap also commits the name, but never to a different account.
             commitName()
+        }
+        .onChange(of: env.collections.collection(collectionID) == nil) { _, removed in
+            if removed { close() }
         }
         .sheet(isPresented: $showSearch) {
             AddToFolderSheet(collectionID: collectionID)

@@ -33,6 +33,56 @@ final class LibraryTests: XCTestCase {
         XCTAssertNil(s.entry(for: 1)?.status)
     }
 
+    func testUndoRestoresEntryAndRejectsAnEarlierDeletion() async throws {
+        let r = repo()
+        await r.recordProgress(anime: anime, episode: 1, position: 300, duration: 1440)
+        await r.setFavorite(true, for: anime)
+
+        let firstRemoval = await r.removeWithUndo(animeId: anime.id, accountID: nil)
+        let first = try XCTUnwrap(firstRemoval)
+        let restored = await r.undoRemoval(first)
+        XCTAssertTrue(restored)
+        let snapshot = await r.snapshot()
+        XCTAssertEqual(snapshot.entry(for: anime.id)?.status, .watching)
+        XCTAssertEqual(snapshot.entry(for: anime.id)?.isFavorite, true)
+        XCTAssertEqual(snapshot.entry(for: anime.id)?.lastEpisode, 1)
+        XCTAssertEqual(snapshot.progress(animeId: anime.id, episode: 1)?.position, 300)
+
+        let secondRemoval = await r.removeWithUndo(animeId: anime.id, accountID: nil)
+        let second = try XCTUnwrap(secondRemoval)
+        let stale = await r.undoRemoval(first)
+        XCTAssertFalse(stale)
+        let restoredSecond = await r.undoRemoval(second)
+        XCTAssertTrue(restoredSecond)
+        let afterUndo = await r.snapshot()
+        await r.setStatus(.completed, for: anime)
+        let afterEdit = await r.snapshot()
+        XCTAssertGreaterThan(try XCTUnwrap(afterEdit.entry(for: anime.id)?.updatedAt),
+                             try XCTUnwrap(afterUndo.entry(for: anime.id)?.updatedAt))
+    }
+
+    func testUndoRejectsAccountSwitchAndNewerEdit() async throws {
+        let r = repo()
+        try await r.switchAccount(userID: "A")
+        await r.setStatus(.planned, for: anime)
+        let pending = await r.removeWithUndo(animeId: anime.id, accountID: "A")
+        let removal = try XCTUnwrap(pending)
+
+        try await r.switchAccount(userID: "B")
+        await r.setStatus(.dropped, for: anime)
+        let wrongAccount = await r.undoRemoval(removal)
+        XCTAssertFalse(wrongAccount)
+        let b = await r.snapshot()
+        XCTAssertEqual(b.entry(for: anime.id)?.status, .dropped)
+
+        try await r.switchAccount(userID: "A")
+        await r.setStatus(.completed, for: anime)
+        let stale = await r.undoRemoval(removal)
+        XCTAssertFalse(stale)
+        let a = await r.snapshot()
+        XCTAssertEqual(a.entry(for: anime.id)?.status, .completed)
+    }
+
     func testRecordProgressUpdatesStatusLastEpisodeAndHistory() async {
         let clock = Clock()
         let r = repo(clock)

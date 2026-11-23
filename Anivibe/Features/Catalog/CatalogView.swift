@@ -5,12 +5,15 @@ struct CatalogView: View {
     /// ID тайтла для перехода из deep link (виджет). Каталог открывает его и сбрасывает.
     var openAnimeID: Binding<Int?> = .constant(nil)
     @Environment(AppEnvironment.self) private var env
-    @Environment(\.dismissSearch) private var dismissSearch
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var posterTransition
     @State private var model = CatalogViewModel()
     @State private var showFilters = false
+    @State private var isSearchPresented = false
     @State private var path = NavigationPath()
     @State private var randomPick: Anime?
+    @State private var opensRandomPick = false
+    @State private var selectedRandomPick: Anime?
     @State private var scrollAnchor = UUID()
     @State private var showBackToTop = false
 
@@ -26,15 +29,15 @@ struct CatalogView: View {
                 .screenBackground()
                 .navigationTitle("Каталог")
                 .navigationDestination(for: Anime.self) { AnimeDetailsView(anime: $0) }
+                .navigationDestination(for: CatalogPosterRoute.self) { posterDetails($0.anime) }
                 .navigationDestination(for: DeepLinkedAnime.self) { AnimeDetailsView(snapshot: AnimeSnapshot(id: $0.id, title: "Загрузка…")) }
-                .searchable(text: $model.query.search, placement: .navigationBarDrawer(displayMode: .always),
+                .searchable(text: $model.query.search, isPresented: $isSearchPresented,
+                            placement: .navigationBarDrawer(displayMode: .always),
                             prompt: "Название, в т.ч. альтернативное")
                 .onChange(of: model.query.search) { _, _ in
                     model.handleSearchTextChange(catalog: env.catalog)
                 }
-                .onSubmit(of: .search) {
-                    model.submitSearch(catalog: env.catalog)
-                }
+                .onSubmit(of: .search, submitSearch)
                 .searchSuggestions {
                     if !model.query.trimmedSearch.isEmpty {
                         suggestionsContent
@@ -49,22 +52,18 @@ struct CatalogView: View {
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
-                            randomPick = model.randomTitle()
+                            guard let anime = model.randomTitle() else { return }
+                            randomPick = anime
+                            opensRandomPick = true
                         } label: {
                             Image(systemName: "shuffle")
                         }
-                        .disabled(model.items.isEmpty && model.genres.isEmpty)
+                        .disabled(!model.canPickRandomTitle)
                         .accessibilityLabel("Случайный тайтл")
                     }
                 }
-                .sheet(item: $randomPick) { anime in
-                    RandomPickSheet(anime: anime,
-                                    reroll: { randomPick = model.randomTitle() },
-                                    open: {
-                                        randomPick = nil
-                                        path.append(anime)
-                                    })
-                    .presentationDetents([.height(360)])
+                .sheet(isPresented: $opensRandomPick, onDismiss: finishRandomPick) {
+                    randomPickSheet
                 }
                 .sheet(isPresented: $showFilters) {
                     FilterSheet(query: $model.query, genres: model.genres) {
@@ -73,16 +72,46 @@ struct CatalogView: View {
                     .presentationDetents([.medium, .large])
                 }
                 .task {
-                    if model.phase == .idle || model.needsReload { model.reload(catalog: env.catalog) }
-                    await model.loadGenres(catalog: env.catalog)
-                    await model.loadCachedAnime(cache: env.cache)
                     openDeepLinkedAnime()
+                    if model.phase == .idle || model.needsReload { model.reload(catalog: env.catalog) }
+                }
+                .task {
+                    await model.loadGenres(catalog: env.catalog)
+                }
+                .task {
+                    await model.loadCachedAnime(cache: env.cache)
                 }
                 .onChange(of: openAnimeID.wrappedValue) { _, _ in
                     openDeepLinkedAnime()
                 }
         }
         .onDisappear { model.cancelRequests() }
+    }
+
+    @ViewBuilder private var randomPickSheet: some View {
+        if let anime = randomPick {
+            RandomPickSheet(anime: anime, canReroll: model.canPickAnotherTitle(after: anime.id), reroll: {
+                if let next = model.randomTitle(excluding: anime.id) {
+                    randomPick = next
+                }
+            }, open: {
+                selectedRandomPick = anime
+                opensRandomPick = false
+            })
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    private func finishRandomPick() {
+        if let selectedRandomPick { path.append(selectedRandomPick) }
+        selectedRandomPick = nil
+        randomPick = nil
+    }
+
+    private func submitSearch() {
+        guard !model.query.trimmedSearch.isEmpty else { return }
+        isSearchPresented = false
+        model.submitSearch(catalog: env.catalog)
     }
 
     /// Открывает тайтл из deep link, если он ожидает, и сбрасывает запрос.
@@ -104,7 +133,12 @@ struct CatalogView: View {
                     .foregroundStyle(Theme.textSecondary)
             }
             .padding(.vertical, 4)
-        } else if model.suggestions.isEmpty && !model.isSearchingLive {
+        } else if model.suggestions.isEmpty, case .failed(let message) = model.phase {
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(Theme.textSecondary)
+                .padding(.vertical, 4)
+        } else if model.suggestions.isEmpty {
             HStack(spacing: Theme.Spacing.m) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(Theme.textSecondary)
@@ -133,10 +167,7 @@ struct CatalogView: View {
                 .searchCompletion(anime.title.preferred)
             }
 
-            Button {
-                dismissSearch()
-                model.submitSearch(catalog: env.catalog)
-            } label: {
+            Button(action: submitSearch) {
                 HStack {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(Theme.accent)
@@ -167,11 +198,14 @@ struct CatalogView: View {
                 grid
             }
         case .empty:
-            EmptyStateView(systemImage: "magnifyingglass", title: "Ничего не найдено",
-                           message: "Попробуйте другое название или ослабьте фильтры.",
-                           actionTitle: model.query.hasActiveFilters ? "Сбросить фильтры" : nil) {
-                model.resetFilters()
-                model.reload(catalog: env.catalog)
+            ScrollView {
+                filterSummary
+                EmptyStateView(systemImage: "magnifyingglass", title: "Ничего не найдено",
+                               message: "Попробуйте другое название или ослабьте фильтры.",
+                               actionTitle: model.query.hasActiveFilters ? "Сбросить фильтры" : nil) {
+                    model.resetFilters()
+                    model.reload(catalog: env.catalog)
+                }
             }
         case .failed(let message):
             ErrorStateView(message: message) { model.reload(catalog: env.catalog) }
@@ -192,28 +226,23 @@ struct CatalogView: View {
                         GeometryReader { geo in
                             Color.clear
                                 .onChange(of: geo.frame(in: .named(scrollSpace)).minY, initial: true) { _, minY in
+                                    let shouldShow = minY < -240
+                                    guard showBackToTop != shouldShow else { return }
                                     withAnimation(AppMotion.fade(reduceMotion: reduceMotion)) {
-                                        showBackToTop = minY < -240
+                                        showBackToTop = shouldShow
                                     }
                                 }
                         }
                     }
-                if model.query.hasActiveFilters {
-                    ActiveFiltersSummary(query: model.query).padding(.horizontal, Theme.Spacing.l)
-                }
+                filterSummary
                 LazyVGrid(columns: columns, spacing: Theme.Spacing.l) {
                     ForEach(model.items) { anime in
-                        NavigationLink(value: anime) { PosterCard(anime: anime) }
-                            .buttonStyle(PosterPressStyle())
-                            .folderMenu(anime.snapshot, preview: true)
-                            .onAppear { model.loadMoreIfNeeded(current: anime, catalog: env.catalog) }
+                        posterLink(anime)
                     }
                 }
                 .padding(.horizontal, Theme.Spacing.l)
                 .padding(.top, Theme.Spacing.s)
-                if model.isLoadingMore {
-                    ProgressView().padding()
-                }
+                paginationFooter
             }
             .coordinateSpace(name: scrollSpace)
             .scrollDismissesKeyboard(.immediately)
@@ -234,6 +263,70 @@ struct CatalogView: View {
             }
         }
     }
+
+    @ViewBuilder private var paginationFooter: some View {
+        if model.isLoadingMore {
+            ProgressView()
+                .accessibilityLabel("Загрузка следующей страницы")
+                .padding()
+        } else if model.hasNextPage {
+            VStack(spacing: Theme.Spacing.s) {
+                if model.pageLoadFailed {
+                    Text("Не удалось загрузить следующую страницу")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.textSecondary)
+                        .multilineTextAlignment(.center)
+                }
+                Button(model.pageLoadFailed ? "Повторить" : "Загрузить ещё") {
+                    model.loadMore(catalog: env.catalog)
+                }
+                .buttonStyle(.bordered)
+            }
+            .padding(Theme.Spacing.l)
+        }
+    }
+
+    private func posterLink(_ anime: Anime) -> some View {
+        NavigationLink(value: CatalogPosterRoute(anime: anime)) {
+            let card = PosterCard(anime: anime)
+            if #available(iOS 18.0, *), !reduceMotion {
+                card.matchedTransitionSource(id: anime.id, in: posterTransition)
+            } else {
+                card
+            }
+        }
+        .buttonStyle(PosterPressStyle())
+        .folderMenu(anime.snapshot, preview: true)
+        .onAppear { model.loadMoreIfNeeded(current: anime, catalog: env.catalog) }
+    }
+
+    @ViewBuilder private func posterDetails(_ anime: Anime) -> some View {
+        let details = AnimeDetailsView(anime: anime)
+        if #available(iOS 18.0, *), !reduceMotion {
+            details.navigationTransition(.zoom(sourceID: anime.id, in: posterTransition))
+        } else {
+            details
+        }
+    }
+
+    private var filterSummary: some View {
+        VStack(spacing: 0) {
+            if model.query.hasActiveFilters {
+                ActiveFiltersSummary(query: model.query) { updatedQuery in
+                    withAnimation(AppMotion.selection(reduceMotion: reduceMotion)) {
+                        model.query = updatedQuery
+                    }
+                    model.reload(catalog: env.catalog)
+                }
+                .padding(.horizontal, Theme.Spacing.l)
+                .transition(.opacity)
+            }
+        }
+    }
+}
+
+private struct CatalogPosterRoute: Hashable {
+    let anime: Anime
 }
 
 private struct SuggestionRow: View {
@@ -296,20 +389,49 @@ private struct SuggestionRow: View {
 
 private struct ActiveFiltersSummary: View {
     let query: CatalogQuery
+    let apply: (CatalogQuery) -> Void
+
     var body: some View {
         FlowLayout {
-            ForEach(query.genres.sorted(), id: \.self) { Chip(text: CatalogLocalization.genre($0), tint: Theme.accent) }
-            if let years = query.yearRange {
-                Chip(text: years.lowerBound == years.upperBound ? String(years.lowerBound) : "\(years.lowerBound)–\(years.upperBound)", tint: Theme.accent)
-            } else if let from = query.yearFrom {
-                Chip(text: "от \(from)", tint: Theme.accent)
-            } else if let to = query.yearTo {
-                Chip(text: "до \(to)", tint: Theme.accent)
+            ForEach(query.genres.sorted(), id: \.self) { genre in
+                filterChip(CatalogLocalization.genre(genre)) { $0.genres.remove(genre) }
             }
-            if let s = query.status { Chip(text: s.localizedName, tint: Theme.accent) }
-            ForEach(query.formats.sorted { $0.rawValue < $1.rawValue }, id: \.self) { Chip(text: $0.localizedName, tint: Theme.accent) }
+            if let yearsLabel {
+                filterChip(yearsLabel) { $0.year = nil }
+            }
+            if let status = query.status {
+                filterChip(status.localizedName) { $0.status = nil }
+            }
+            if let season = query.season {
+                filterChip(season.localizedName) { $0.season = nil }
+            }
+            ForEach(query.formats.sorted { $0.rawValue < $1.rawValue }, id: \.self) { format in
+                filterChip(format.localizedName) { $0.formats.remove(format) }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var yearsLabel: String? {
+        if let year = query.year { return String(year) }
+        if let from = query.yearFrom, let to = query.yearTo { return "\(from)–\(to)" }
+        if let from = query.yearFrom { return "от \(from)" }
+        if let to = query.yearTo { return "до \(to)" }
+        return nil
+    }
+
+    private func filterChip(_ title: String, remove: @escaping (inout CatalogQuery) -> Void) -> some View {
+        Button {
+            var updatedQuery = query
+            remove(&updatedQuery)
+            apply(updatedQuery)
+        } label: {
+            Chip(text: title, systemImage: "xmark", tint: Theme.accent)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PosterPressStyle())
+        .accessibilityLabel("Убрать фильтр «\(title)»")
     }
 }
 

@@ -58,7 +58,7 @@ class UpdateSourceTests(unittest.TestCase):
         self.assertNotIn('Material', selection)
 
     def test_dead_players_and_duplicate_root_sources_are_removed(self):
-        all_swift = '\n'.join(p.read_text() for p in (ROOT / 'Anivibe').rglob('*.swift'))
+        all_swift = '\n'.join(p.read_text(encoding="utf-8") for p in (ROOT / 'Anivibe').rglob('*.swift'))
         self.assertNotIn('KodikPlayerScreen', all_swift)
         self.assertNotIn('NativeVideoPlayer', all_swift)
         self.assertNotIn('GlassCapsuleStyle', all_swift)

@@ -13,6 +13,7 @@ final class CatalogViewModel {
     private(set) var isSearchingLive = false
     private(set) var isLoadingMore = false
     private(set) var hasNextPage = false
+    private(set) var pageLoadFailed = false
     private(set) var genres: [String] = []
     private(set) var needsReload = true
 
@@ -22,14 +23,14 @@ final class CatalogViewModel {
     @ObservationIgnored private var reloadRequestID: UUID?
     @ObservationIgnored private var isReloading = false
     @ObservationIgnored private var page = 1
-    @ObservationIgnored private var knownAnimePool: [Anime] = []
+    @ObservationIgnored private var loadedQuery: CatalogQuery?
+    private var knownAnimePool: [Anime] = []
 
     /// Обработка изменения текста поиска в реальном времени.
     func handleSearchTextChange(catalog: CatalogService) {
         let text = query.trimmedSearch
         if text.isEmpty {
             suggestions = []
-            isSearchingLive = false
             if query.sort == .relevance { query.sort = .popularity }
             reload(catalog: catalog, debounce: 0)
             return
@@ -45,7 +46,6 @@ final class CatalogViewModel {
         self.suggestions = Array(matches.prefix(10))
 
         // 2. Сетевой поиск с минимальным дебаунсом (0.25 сек)
-        isSearchingLive = true
         reload(catalog: catalog, debounce: 0.25)
     }
 
@@ -56,11 +56,13 @@ final class CatalogViewModel {
         loadMoreRequestID = nil
         isLoadingMore = false
         hasNextPage = false
+        pageLoadFailed = false
         isReloading = true
         needsReload = true
         let requestID = UUID()
         reloadRequestID = requestID
         var q = query.withPage(1)
+        isSearchingLive = !q.trimmedSearch.isEmpty
         // При вводе текста логичнее «по совпадению», если пользователь не выбрал иное.
         if !q.trimmedSearch.isEmpty && q.sort == .popularity { q.sort = .relevance }
         if phase != .loaded || items.isEmpty { phase = .loading }
@@ -76,13 +78,14 @@ final class CatalogViewModel {
                 var seen = Set<Int>()
                 let uniqueItems = page.items.filter { seen.insert($0.id).inserted }
                 self.page = 1
+                self.loadedQuery = searchQuery
                 self.items = uniqueItems
                 if !searchQuery.trimmedSearch.isEmpty {
                     self.suggestions = uniqueItems
                 }
                 self.remember(uniqueItems)
                 self.hasNextPage = page.hasNextPage
-                self.phase = uniqueItems.isEmpty ? .empty : .loaded
+                self.phase = uniqueItems.isEmpty && !page.hasNextPage ? .empty : .loaded
             case .failure(let error):
                 self.phase = .failed((error as? APIError)?.userMessage ?? "Не удалось загрузить каталог.")
             }
@@ -91,21 +94,23 @@ final class CatalogViewModel {
 
     /// Немедленный поиск (например, при нажатии Return на клавиатуре или выборе «Все результаты»).
     func submitSearch(catalog: CatalogService) {
-        runner.cancel()
-        isSearchingLive = false
         reload(catalog: catalog, debounce: 0)
     }
 
     /// Постраничная подгрузка при прокрутке к концу списка.
     func loadMoreIfNeeded(current anime: Anime, catalog: CatalogService) {
-        guard hasNextPage, !isReloading, !isLoadingMore, phase == .loaded,
-              let index = items.firstIndex(where: { $0.id == anime.id }), index >= items.count - 6 else { return }
+        guard !pageLoadFailed, let index = items.firstIndex(where: { $0.id == anime.id }),
+              index >= items.count - 6 else { return }
+        loadMore(catalog: catalog)
+    }
+
+    func loadMore(catalog: CatalogService) {
+        guard hasNextPage, !isReloading, !isLoadingMore, phase == .loaded, let loadedQuery else { return }
         isLoadingMore = true
+        pageLoadFailed = false
         let requestID = UUID()
         loadMoreRequestID = requestID
-        var q = query.withPage(page + 1)
-        if !q.trimmedSearch.isEmpty && q.sort == .popularity { q.sort = .relevance }
-        let searchQuery = q
+        let searchQuery = loadedQuery.withPage(page + 1)
         loadMoreTask = Task { [weak self] in
             defer {
                 // An old cancelled page must never clear a newer page's loading flag.
@@ -122,10 +127,12 @@ final class CatalogViewModel {
                 let newItems = next.items.filter { known.insert($0.id).inserted }
                 self.items.append(contentsOf: newItems)
                 self.remember(newItems)
+                self.hasNextPage = next.hasNextPage && next.page > self.page
                 self.page = next.page
-                self.hasNextPage = next.hasNextPage
+                if self.items.isEmpty && !self.hasNextPage { self.phase = .empty }
             } catch {
-                // Ошибку подгрузки не показываем на весь экран — можно прокрутить ещё раз.
+                guard !Task.isCancelled, let self, self.loadMoreRequestID == requestID else { return }
+                self.pageLoadFailed = true
             }
         }
     }
@@ -180,21 +187,23 @@ final class CatalogViewModel {
         query.season = nil
     }
 
-    /// Случайный тайтл «мне нечего смотреть». Берём из уже загруженного пула
-    /// (мгновенно и без сети), исключая то, что и так видно на экране.
-    func randomTitle() -> Anime? {
+    var canPickRandomTitle: Bool { !items.isEmpty || !knownAnimePool.isEmpty }
+
+    func canPickAnotherTitle(after id: Int) -> Bool {
+        items.contains { $0.id != id } || knownAnimePool.contains { $0.id != id }
+    }
+
+    /// Предпочитаем тайтлы вне текущей выдачи и пропускаем уже показанный вариант.
+    func randomTitle(excluding id: Int? = nil) -> Anime? {
         let visible = Set(items.map(\.id))
-        let pool = knownAnimePool.filter { !visible.contains($0.id) }
-        return (pool.isEmpty ? knownAnimePool : pool).randomElement() ?? items.randomElement()
+        let pool = knownAnimePool.filter { $0.id != id && !visible.contains($0.id) }
+        return pool.randomElement() ?? items.filter { $0.id != id }.randomElement()
     }
 
     private func remember(_ newItems: [Anime]) {
         var seen = Set(knownAnimePool.map(\.id))
-        for anime in newItems where seen.insert(anime.id).inserted {
-            knownAnimePool.append(anime)
-        }
-        if knownAnimePool.count > 1000 {
-            knownAnimePool.removeFirst(knownAnimePool.count - 1000)
-        }
+        let additions = newItems.filter { seen.insert($0.id).inserted }
+        guard !additions.isEmpty else { return }
+        knownAnimePool = Array((knownAnimePool + additions).suffix(1000))
     }
 }
