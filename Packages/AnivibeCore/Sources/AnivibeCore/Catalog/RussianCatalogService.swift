@@ -41,7 +41,7 @@ public actor RussianCatalogService: CatalogService {
         try Task.checkCancellation()
         if items.isEmpty, let primaryError { throw primaryError }
         var byID: [Int: Anime] = [:]
-        for anime in items where Self.accepts(anime, query: q) {
+        for anime in items where q.matchesFilters(anime) {
             if byID[anime.id] == nil || anime.title.russian != nil { byID[anime.id] = anime }
         }
         let sorted = byID.values.sorted { a, b in
@@ -108,13 +108,5 @@ public actor RussianCatalogService: CatalogService {
         var seen = Set<Int>()
         let recent = (items + known).filter { seen.insert($0.id).inserted }.prefix(500)
         if let data = try? JSONEncoder().encode(Array(recent)) { await cache.store(data, for: "russian-name-index") }
-    }
-    private static func accepts(_ anime: Anime, query: CatalogQuery) -> Bool {
-        (query.yearFrom == nil || (anime.year ?? 0) >= query.yearFrom!)
-        && (query.yearTo == nil || (anime.year ?? 0) <= query.yearTo!)
-        && (query.season == nil || query.season == anime.season)
-        && (query.status == nil || query.status == anime.status)
-        && (query.formats.isEmpty || anime.format.map { query.formats.contains($0) } == true)
-        && query.genres.isSubset(of: Set(anime.genres))
     }
 }

@@ -86,6 +86,24 @@ class UIContractTests(unittest.TestCase):
         self.assertIn("Label(title, systemImage: systemImage)", bottom)
         self.assertIn(".frame(minWidth: 44, minHeight: 44)", bottom)
 
+    def test_pinned_library_and_disabled_folders_respect_preferences(self):
+        home = source("Anivibe/Features/Home/HomeView.swift")
+        self.assertIn("if env.settings.libraryPinned { pinnedLibrary }", home)
+        self.assertIn("if env.settings.foldersEnabled { folderActions }", home)
+        self.assertIn("NavigationLink(value: LibrarySection.all)", home)
+        self.assertIn("LibraryView(initialSection: section, embedded: true", home)
+
+    def test_catalog_keeps_explicit_sort_and_filters_suggestions(self):
+        model = source("Anivibe/Features/Catalog/CatalogViewModel.swift")
+        self.assertIn("CatalogQuery(sort: .relevance)", model)
+        reload = model.split("func reload(catalog:", 1)[1].split("func submitSearch(", 1)[0]
+        self.assertNotIn(".sort =", reload)
+        self.assertIn("query.matchesFilters($0)", model)
+
+    def test_zero_progress_has_no_filled_segment(self):
+        card = source("Anivibe/DesignSystem/Components/PosterCard.swift")
+        self.assertIn(".frame(width: geo.size.width * safeValue)", card)
+
     def test_icon_and_logo_assets_are_valid_pngs_with_expected_dimensions(self):
         for relative, expected in (
             ("AppLogo.imageset/AppLogo.png", (600, 600)),

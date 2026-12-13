@@ -1,7 +1,7 @@
 import SwiftUI
 import AnivibeCore
 
-/// Reference-inspired profile. All counters come from real local/account data.
+/// All counters come from local or account data.
 struct ProfileView: View {
     let openCollections: () -> Void
     @Environment(AppEnvironment.self) private var env
@@ -36,8 +36,8 @@ struct ProfileView: View {
                         }.buttonStyle(.plain)
                     }
                     quickStats
-                    TierListProfileCard()
                     profileListsSection
+                    TierListProfileCard()
                     libraryStats
                     if !session.isBackendConfigured { localMode }
                     else if session.user == nil {
@@ -119,7 +119,26 @@ struct ProfileView: View {
                 .buttonStyle(.bordered).tint(Theme.accent)
                 .clipShape(Capsule())
             }
-        }.padding(.vertical, 8)
+        }
+        .padding(Theme.Spacing.xl)
+        .background {
+            ZStack {
+                Theme.surface
+                LinearGradient(colors: [Theme.accent.opacity(0.17), .clear],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                GeometryReader { proxy in
+                    ForEach(0..<3, id: \.self) { i in
+                        Ellipse()
+                            .stroke(Theme.accent.opacity(0.12), lineWidth: 1)
+                            .frame(width: proxy.size.width * 1.32, height: 110 + CGFloat(i * 42))
+                            .rotationEffect(.degrees(-22))
+                            .position(x: proxy.size.width * 0.53, y: 80)
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
     }
 
     @ViewBuilder private var socialState: some View {
@@ -146,6 +165,12 @@ struct ProfileView: View {
                     ProfileMetric(value: env.collections.collections.count, title: "Коллекции", icon: "square.stack", tint: Theme.accent)
                 }.buttonStyle(.plain)
             }
+            if !env.settings.foldersEnabled {
+                NavigationLink(value: LibrarySection.all) {
+                    ProfileMetric(value: library.snapshot.visibleEntries.count, title: "В библиотеке",
+                                  icon: "books.vertical", tint: Theme.accent)
+                }.buttonStyle(.plain)
+            }
             if let user = session.user {
                 NavigationLink { FriendsView(store: social, userID: user.id) } label: {
                     ProfileMetric(value: social.friendships.filter { $0.status == "accepted" }.count,
@@ -153,11 +178,10 @@ struct ProfileView: View {
                                   isLoading: social.isLoading || social.errorMessage != nil)
                 }.buttonStyle(.plain)
             } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    Image(systemName: "person.2").foregroundStyle(Theme.textSecondary)
-                    Text("После входа").font(.headline)
-                    Text("Друзья").font(.subheadline).foregroundStyle(Theme.textSecondary)
-                }.frame(maxWidth: .infinity, alignment: .leading).profilePanel()
+                NavigationLink(value: LibrarySection.list(.completed)) {
+                    ProfileMetric(value: library.snapshot.statusCounts[.completed, default: 0],
+                                  title: "Просмотрено", icon: "checkmark.circle", tint: Theme.success)
+                }.buttonStyle(.plain)
             }
         }
     }
@@ -236,16 +260,9 @@ struct ProfileView: View {
                         Button {
                             selectedListFilter = filter
                         } label: {
-                            Text("\(filter.title) (\(count))")
-                                .font(.caption.weight(.semibold))
-                                .lineLimit(1)
-                                .padding(.horizontal, 12)
-                                .frame(minHeight: 36)
-                                .background(Capsule().fill(isSelected ? Theme.accent : Theme.surfaceElevated))
-                                .foregroundStyle(isSelected ? Theme.onAccent : Theme.textPrimary)
+                            SelectionPill(title: filter.title, count: count, selected: isSelected)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                        .buttonStyle(PosterPressStyle())
                     }
                 }
             }
@@ -282,7 +299,7 @@ struct ProfileView: View {
                                         } else if entry.isFavorite {
                                             Text("Избранное")
                                         }
-                                        if let last = entry.lastEpisode {
+                                        if let last = entry.lastEpisode, last > 0 {
                                             Text("· Серия \(last)")
                                         }
                                     }
@@ -328,7 +345,7 @@ struct ProfileView: View {
             HStack {
                 Text("Статистика").font(.title3.bold())
                 Spacer()
-                NavigationLink(value: LibrarySection.list(.watching)) {
+                NavigationLink(value: LibrarySection.all) {
                     Text("Все списки").font(.subheadline.weight(.semibold)).frame(minHeight: 44)
                 }
             }
@@ -426,14 +443,11 @@ struct ProfileIdentityView: View {
                 if let profile {
                     CosmeticProfileIdentity(profile: profile)
                 } else {
-                    Image(systemName: "person.crop.circle.fill").resizable().scaledToFit()
-                        .foregroundStyle(Theme.accent).frame(width: 112, height: 112)
-                        .padding(6).background(Theme.accent.opacity(0.12), in: Circle())
-                        .overlay { Circle().strokeBorder(Theme.accent.opacity(0.25), lineWidth: 1) }
+                    AnivibeMark().frame(width: 84, height: 84).accessibilityHidden(true)
                 }
             }
             Text(profile?.displayName ?? fallbackName)
-                .font(.title.bold()).multilineTextAlignment(.center).textSelection(.enabled)
+                .font(.system(.title, design: .rounded, weight: .bold)).multilineTextAlignment(.center).textSelection(.enabled)
             if let username = profile?.username {
                 Text("@" + username).font(.subheadline).foregroundStyle(Theme.textSecondary)
             }
@@ -460,9 +474,15 @@ private struct ProfileMetric: View {
     var isLoading = false
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Image(systemName: icon).font(.title3).foregroundStyle(tint).accessibilityHidden(true)
-            Text(isLoading ? "—" : value.formatted()).font(.title2.bold()).monospacedDigit()
-                .foregroundStyle(Theme.textPrimary)
+            HStack(spacing: 8) {
+                Image(systemName: icon).font(.body.bold()).foregroundStyle(tint)
+                    .frame(width: 34, height: 34)
+                    .background(tint.opacity(0.12), in: Circle())
+                    .accessibilityHidden(true)
+                Text(isLoading ? "—" : value.formatted())
+                    .font(.system(.title2, design: .rounded, weight: .bold)).monospacedDigit()
+                    .foregroundStyle(Theme.textPrimary)
+            }
             Text(title).font(.subheadline).foregroundStyle(Theme.textSecondary)
         }.frame(maxWidth: .infinity, alignment: .leading).profilePanel()
             .accessibilityElement(children: .combine)

@@ -27,11 +27,7 @@ public final class DemoCatalogService: CatalogService, @unchecked Sendable {
         let q = query.validated()
         var result = Self.items.filter { anime in
             TitleMatcher.matches(query: q.trimmedSearch, titles: anime.allTitles)
-                && (q.genres.isEmpty || q.genres.isSubset(of: Set(anime.genres)))
-                && (q.yearFrom == nil || (anime.year ?? 0) >= q.yearFrom!)
-                && (q.yearTo == nil || (anime.year ?? 0) <= q.yearTo!)
-                && (q.status == nil || anime.status == q.status)
-                && (q.formats.isEmpty || anime.format.map(q.formats.contains) == true)
+                && q.matchesFilters(anime)
         }
         switch q.effectiveSort {
         case .score: result.sort { ($0.averageScore ?? -1) > ($1.averageScore ?? -1) }

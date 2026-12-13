@@ -9,18 +9,26 @@ struct PosterCard: View {
     var subtitle: String?
     var progress: Double?
     var badge: String?
+    var score: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             PosterImage(url: coverURL, placeholderColorHex: colorHex)
                 .aspectRatio(Theme.posterAspect, contentMode: .fit)
+                .overlay {
+                    RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                        .strokeBorder(Theme.textPrimary.opacity(0.10), lineWidth: 0.75)
+                }
                 .overlay(alignment: .topLeading) {
                     if let badge {
                         Text(badge)
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 8).padding(.vertical, 5)
-                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
-                            .padding(6)
+                            .foregroundStyle(.white)
+                            .background(Color.black.opacity(0.78), in: Capsule())
+                            .padding(7)
+                    } else if let score {
+                        ScoreBadge(score: score).padding(7)
                     }
                 }
                 .overlay(alignment: .bottom) {
@@ -52,7 +60,7 @@ extension PosterCard {
     init(anime: Anime, progress: Double? = nil) {
         self.init(title: anime.title.preferred, coverURL: anime.coverURL, colorHex: anime.coverColorHex,
                   subtitle: anime.metaLine, progress: progress,
-                  badge: anime.averageScore.map(Anime.scoreText))
+                  score: anime.averageScore)
     }
 }
 
@@ -78,15 +86,33 @@ extension Anime {
     }
 }
 
+struct ScoreBadge: View {
+    let score: Int
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "star.fill").font(.caption2).foregroundStyle(Color.yellow)
+            Text(String(format: "%.1f", Double(score) / 10)).monospacedDigit()
+        }
+        .font(.caption.bold())
+        .lineLimit(1)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .background(Color.black.opacity(0.76), in: Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Рейтинг \(Double(score) / 10, specifier: "%.1f") из 10")
+    }
+}
+
 struct ProgressBar: View {
     let value: Double
     private var safeValue: Double { value.isFinite ? min(1, max(0, value)) : 0 }
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.black.opacity(0.45))
-                Capsule().fill(Theme.secondaryAccent)
-                    .frame(width: max(4, geo.size.width * safeValue))
+                Capsule().fill(Theme.textSecondary.opacity(0.25))
+                Capsule().fill(Theme.accent)
+                    .frame(width: geo.size.width * safeValue)
             }
         }
         .accessibilityLabel("Просмотрено \(Int(safeValue * 100))%")

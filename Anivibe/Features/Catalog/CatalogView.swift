@@ -4,6 +4,7 @@ import AnivibeCore
 struct CatalogView: View {
     /// ID тайтла для перехода из deep link (виджет). Каталог открывает его и сбрасывает.
     var openAnimeID: Binding<Int?> = .constant(nil)
+    var searchRequested: Binding<Bool> = .constant(false)
     @Environment(AppEnvironment.self) private var env
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var posterTransition
@@ -28,12 +29,13 @@ struct CatalogView: View {
                 .animation(AppMotion.fade(reduceMotion: reduceMotion), value: model.phase)
                 .screenBackground()
                 .navigationTitle("Каталог")
+                .navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(for: Anime.self) { AnimeDetailsView(anime: $0) }
                 .navigationDestination(for: CatalogPosterRoute.self) { posterDetails($0.anime) }
                 .navigationDestination(for: DeepLinkedAnime.self) { AnimeDetailsView(snapshot: AnimeSnapshot(id: $0.id, title: "Загрузка…")) }
                 .searchable(text: $model.query.search, isPresented: $isSearchPresented,
                             placement: .navigationBarDrawer(displayMode: .always),
-                            prompt: "Название, в т.ч. альтернативное")
+                            prompt: "Название аниме")
                 .onChange(of: model.query.search) { _, _ in
                     model.handleSearchTextChange(catalog: env.catalog)
                 }
@@ -66,13 +68,14 @@ struct CatalogView: View {
                     randomPickSheet
                 }
                 .sheet(isPresented: $showFilters) {
-                    FilterSheet(query: $model.query, genres: model.genres) {
+                    FilterSheet(query: $model.query, genres: model.genres,
+                                genresUnavailable: model.genresUnavailable,
+                                retryGenres: { await model.loadGenres(catalog: env.catalog) }) {
                         model.reload(catalog: env.catalog)
                     }
                     .presentationDetents([.medium, .large])
                 }
                 .task {
-                    openDeepLinkedAnime()
                     if model.phase == .idle || model.needsReload { model.reload(catalog: env.catalog) }
                 }
                 .task {
@@ -81,9 +84,15 @@ struct CatalogView: View {
                 .task {
                     await model.loadCachedAnime(cache: env.cache)
                 }
-                .onChange(of: openAnimeID.wrappedValue) { _, _ in
-                    openDeepLinkedAnime()
-                }
+        }
+        .onChange(of: openAnimeID.wrappedValue, initial: true) { _, _ in
+            openDeepLinkedAnime()
+        }
+        .onChange(of: searchRequested.wrappedValue, initial: true) { _, requested in
+            guard requested else { return }
+            path = NavigationPath()
+            isSearchPresented = true
+            searchRequested.wrappedValue = false
         }
         .onDisappear { model.cancelRequests() }
     }
@@ -119,7 +128,8 @@ struct CatalogView: View {
         guard let id = openAnimeID.wrappedValue else { return }
         // Виджет знает только ID. AnimeDetailsView(snapshot:) сам догрузит детали,
         // поэтому заголовок-заглушка виден лишь до окончания загрузки.
-        path.append(DeepLinkedAnime(id: id))
+        isSearchPresented = false
+        path = NavigationPath([DeepLinkedAnime(id: id)])
         openAnimeID.wrappedValue = nil
     }
 
@@ -191,6 +201,7 @@ struct CatalogView: View {
                 // Скелетон вместо спиннера: повторяет сетку постеров, поэтому
                 // выдача «проявляется» на месте, без скачка раскладки.
                 ScrollView {
+                    filterSummary
                     PosterGridSkeleton(columns: columns, count: 12)
                 }
                 .scrollDisabled(true)
@@ -208,7 +219,10 @@ struct CatalogView: View {
                 }
             }
         case .failed(let message):
-            ErrorStateView(message: message) { model.reload(catalog: env.catalog) }
+            VStack(spacing: 0) {
+                filterSummary
+                ErrorStateView(message: message) { model.reload(catalog: env.catalog) }
+            }
         case .loaded:
             grid
         }
@@ -245,6 +259,11 @@ struct CatalogView: View {
                 paginationFooter
             }
             .coordinateSpace(name: scrollSpace)
+            .onChange(of: model.loadedQuery) { previous, current in
+                if previous != nil && previous != current {
+                    proxy.scrollTo(scrollAnchor, anchor: .top)
+                }
+            }
             .scrollDismissesKeyboard(.immediately)
             .refreshable {
                 model.reload(catalog: env.catalog)
@@ -311,6 +330,10 @@ struct CatalogView: View {
 
     private var filterSummary: some View {
         VStack(spacing: 0) {
+            CatalogSortBar(query: model.query) { sort in
+                model.query.sort = sort
+                model.reload(catalog: env.catalog)
+            }
             if model.query.hasActiveFilters {
                 ActiveFiltersSummary(query: model.query) { updatedQuery in
                     withAnimation(AppMotion.selection(reduceMotion: reduceMotion)) {

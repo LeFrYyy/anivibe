@@ -98,6 +98,49 @@ final class CatalogTests: XCTestCase {
         XCTAssertNil(noRange)
     }
 
+    func testLocalMatchesRespectEveryActiveMetadataFilter() {
+        let q = CatalogQuery(genres: ["Drama", "Action"], yearFrom: 2011, yearTo: 2019,
+                             season: .summer, status: .finished, formats: [.movie, .tv])
+        let anime = Anime(id: 1, title: AnimeTitle(english: "Example"), year: 2019, season: .summer,
+                          genres: ["Drama", "Action", "Music"], status: .finished, format: .tv)
+        XCTAssertTrue(q.matchesFilters(anime))
+        var candidate = anime
+        candidate.year = 2010
+        XCTAssertFalse(q.matchesFilters(candidate))
+        candidate.year = nil
+        XCTAssertFalse(CatalogQuery(yearTo: 2019).matchesFilters(candidate))
+        candidate = anime
+        candidate.season = .winter
+        XCTAssertFalse(q.matchesFilters(candidate))
+        candidate = anime
+        candidate.status = .releasing
+        XCTAssertFalse(q.matchesFilters(candidate))
+        candidate = anime
+        candidate.format = .ova
+        XCTAssertFalse(q.matchesFilters(candidate))
+        candidate = anime
+        candidate.genres = ["Drama"]
+        XCTAssertFalse(q.matchesFilters(candidate))
+        XCTAssertTrue(CatalogQuery().matchesFilters(Anime(id: 1, title: AnimeTitle())))
+    }
+
+    func testExplicitPopularitySurvivesSearchAndPagination() async throws {
+        let body = #"{"data":{"Page":{"pageInfo":{"currentPage":2,"hasNextPage":false},"media":[]}}}"#
+        let t = StubTransport { _ in (200, Data(body.utf8), [:]) }
+        let query = CatalogQuery(search: "Example", sort: .popularity).withPage(2)
+        _ = try await service(t).search(query)
+        let vars = try XCTUnwrap(t.requests.first?.bodyJSON["variables"] as? [String: Any])
+        XCTAssertEqual(vars["sort"] as? [String], ["POPULARITY_DESC"])
+        XCTAssertEqual(vars["page"] as? Int, 2)
+    }
+
+    func testGenreLimitIsStableAcrossPages() {
+        let genres = Set((0..<14).map { "Genre\($0)" })
+        let query = CatalogQuery(genres: genres)
+        XCTAssertEqual(query.validated().genres, Set(genres.sorted().prefix(CatalogQuery.maxGenres)))
+        XCTAssertEqual(query.withPage(2).validated().genres, query.validated().genres)
+    }
+
     func testResponsesAreCached() async throws {
         let body = #"{"data": {"GenreCollection": ["Action", "Hentai", "Drama"]}}"#
         let t = StubTransport { _ in (200, Data(body.utf8), [:]) }

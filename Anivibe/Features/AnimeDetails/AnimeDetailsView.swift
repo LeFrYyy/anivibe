@@ -110,20 +110,34 @@ struct AnimeDetailsView: View {
     // MARK: Header
 
     private var header: some View {
-        ZStack(alignment: .bottomLeading) {
+        VStack(alignment: .leading, spacing: 0) {
             PosterImage(url: anime.bannerURL ?? anime.coverURL, placeholderColorHex: anime.coverColorHex, cornerRadius: 0)
-                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 200, maxHeight: 200)
-                .clipped()
-                .overlay(LinearGradient(colors: [.clear, Theme.background], startPoint: .center, endPoint: .bottom))
-            HStack(alignment: .bottom, spacing: Theme.Spacing.l) {
+                .frame(maxWidth: .infinity)
+                .frame(height: 166)
+                .overlay {
+                    LinearGradient(colors: [.clear, Theme.background.opacity(0.9)],
+                                   startPoint: .center, endPoint: .bottom)
+                }
+                .overlay(alignment: .topTrailing) {
+                    if let score = anime.averageScore {
+                        ScoreBadge(score: score).padding(Theme.Spacing.l)
+                    }
+                }
+            HStack(alignment: .top, spacing: Theme.Spacing.l) {
                 PosterImage(url: anime.coverURL, placeholderColorHex: anime.coverColorHex)
-                    .frame(width: 110, height: 110 / Theme.posterAspect)
-                    .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    .frame(width: 94, height: 141)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                            .strokeBorder(Theme.background, lineWidth: 3)
+                    }
+                    .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
+                    .padding(.top, -52)
+                VStack(alignment: .leading, spacing: 5) {
                     Text(anime.title.preferred)
-                        .font(.title2.weight(.bold))
+                        .font(.system(.title2, design: .rounded, weight: .bold))
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
                     let alts = anime.allTitles.filter { $0 != anime.title.preferred }
                     if !alts.isEmpty {
                         Text(alts.prefix(3).joined(separator: " · "))
@@ -131,13 +145,16 @@ struct AnimeDetailsView: View {
                             .foregroundStyle(Theme.textSecondary)
                             .lineLimit(2)
                     }
+                    if !anime.metaLine.isEmpty {
+                        Text(anime.metaLine)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.secondaryAccent)
+                    }
                 }
-                .padding(.bottom, Theme.Spacing.s)
+                .padding(.top, Theme.Spacing.s)
             }
             .padding(.horizontal, Theme.Spacing.l)
-            .offset(y: 70)
         }
-        .padding(.bottom, 70)
     }
 
     // MARK: Actions
@@ -158,9 +175,9 @@ struct AnimeDetailsView: View {
                 HStack {
                     if startingPlayback { ProgressView().tint(Theme.onAccent) }
                     Label(resumeTitle, systemImage: "play.fill")
-                }.font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                }.frame(maxWidth: .infinity, minHeight: 32)
             }
-            .buttonStyle(.borderedProminent).foregroundStyle(Theme.onAccent)
+            .buttonStyle(PrimaryActionStyle())
             .disabled(startingPlayback || !detailsLoaded || (episodes.isEmpty && env.kodik == nil))
 
             if env.session.user != nil && AppFeatures.sharedWatchingEnabled {
@@ -179,7 +196,7 @@ struct AnimeDetailsView: View {
                             .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                             .animation(AppMotion.selection(reduceMotion: reduceMotion), value: isFavorite)
                     }
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: 32)
                 }
                 .buttonStyle(.bordered)
 
@@ -200,26 +217,36 @@ struct AnimeDetailsView: View {
                 } label: {
                     Label(library.status(of: anime.id)?.localizedName ?? "В список",
                           systemImage: library.status(of: anime.id)?.systemImage ?? "plus")
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, minHeight: 32)
                 }
                 .buttonStyle(.bordered)
             }
+            .font(.subheadline.weight(.semibold))
 
-            if env.settings.foldersEnabled {
-                Button { showFolders = true } label: { Label("Добавить в папку", systemImage: "folder.badge.plus") }.buttonStyle(.bordered)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Spacing.xl) { secondaryActions }
+                VStack(spacing: 0) { secondaryActions }
             }
-
-            if library.status(of: anime.id) != .completed {
-                Button {
-                    Task { await library.markCompleted(anime.snapshot) }
-                } label: {
-                    Label("Отметить как просмотренное", systemImage: "checkmark.circle").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderless)
-                .font(.subheadline)
-            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Theme.textSecondary)
         }
         .padding(.horizontal, Theme.Spacing.l)
+    }
+
+    @ViewBuilder private var secondaryActions: some View {
+        if env.settings.foldersEnabled {
+            Button { showFolders = true } label: {
+                Label("В папку", systemImage: "folder.badge.plus").frame(minHeight: 44)
+            }
+        }
+        if library.status(of: anime.id) != .completed {
+            Button {
+                Task { await library.markCompleted(anime.snapshot) }
+            } label: {
+                Label("Просмотрено", systemImage: "checkmark.circle").frame(minHeight: 44)
+            }
+            .accessibilityLabel("Отметить как просмотренное")
+        }
     }
 
     private var detailsLoaded: Bool { if case .loaded = model.phase { return true }; return false }
@@ -324,13 +351,20 @@ struct AnimeDetailsView: View {
             }
         }
         seasons
-        Button("Выбрать серию") { showEpisodes = true }
-            .buttonStyle(.bordered).padding(.horizontal, Theme.Spacing.l)
-        // Все озвучки Kodik списком (основной просмотр — кнопкой «Смотреть»).
-        if env.kodik != nil {
-            Button("Озвучки и серии источника") { showSources = true }
-                .buttonStyle(.bordered).padding(.horizontal, Theme.Spacing.l)
+        VStack(spacing: 0) {
+            Button { showEpisodes = true } label: {
+                detailsRow("Выбрать серию", symbol: "rectangle.stack.play")
+            }
+            if env.kodik != nil {
+                Divider()
+                Button { showSources = true } label: {
+                    detailsRow("Озвучки и серии источника", symbol: "waveform")
+                }
+            }
         }
+        .padding(.horizontal, Theme.Spacing.l)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.horizontal, Theme.Spacing.l)
         CommentsSection(animeID: anime.id)
         officialLinks
         if let recs = model.details?.recommendations, !recs.isEmpty {
@@ -342,20 +376,26 @@ struct AnimeDetailsView: View {
             .padding(.horizontal, Theme.Spacing.l)
     }
 
+    private func detailsRow(_ title: String, symbol: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).frame(width: 24).foregroundStyle(Theme.accent)
+            Text(title).font(.subheadline.bold()).foregroundStyle(Theme.textPrimary)
+            Spacer()
+            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Theme.textSecondary)
+        }
+        .frame(minHeight: 54)
+        .contentShape(Rectangle())
+    }
+
     private var info: some View {
         FlowLayout(spacing: 6) {
-            if let year = anime.year {
-                Chip(text: anime.season.map { "\($0.localizedName) \(year)" } ?? String(year), systemImage: "calendar")
+            if let season = anime.season {
+                Chip(text: season.localizedName, systemImage: "calendar")
             }
             Chip(text: anime.status.localizedName, systemImage: "dot.radiowaves.left.and.right",
                  tint: anime.status == .releasing ? Theme.secondaryAccent : Theme.textSecondary)
-            if let format = anime.format { Chip(text: format.localizedName, systemImage: "tv") }
-            if let score = anime.averageScore { Chip(text: Anime.scoreText(score) + " AniList", tint: Theme.accent) }
-            if let aired = anime.airedEpisodesText {
-                Chip(text: "Вышло \(aired) эп." + (anime.episodeDurationMinutes.map { " по \($0) мин" } ?? ""),
-                     systemImage: "list.number", tint: Theme.secondaryAccent)
-            } else if let count = anime.episodeCount {
-                Chip(text: "\(count) эп." + (anime.episodeDurationMinutes.map { " по \($0) мин" } ?? ""), systemImage: "list.number")
+            if let minutes = anime.episodeDurationMinutes {
+                Chip(text: "\(minutes) мин", systemImage: "clock")
             }
             ForEach(model.details?.studios ?? [], id: \.self) { Chip(text: $0, systemImage: "building.2") }
             ForEach(anime.genres, id: \.self) { Chip(text: CatalogLocalization.genre($0)) }

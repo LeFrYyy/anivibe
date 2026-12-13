@@ -8,7 +8,7 @@ struct SectionHeader: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title)
-                .font(.title3.weight(.bold))
+                .font(.system(.title3, design: .rounded, weight: .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
@@ -41,12 +41,23 @@ struct EmptyStateView: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label(title, systemImage: systemImage)
+            VStack(spacing: Theme.Spacing.l) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 32, weight: .medium))
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 84, height: 84)
+                    .background(Theme.accent.opacity(0.12), in: Circle())
+                    .overlay { Circle().strokeBorder(Theme.accent.opacity(0.2), lineWidth: 1) }
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.system(.title2, design: .rounded, weight: .bold))
+                    .foregroundStyle(Theme.textPrimary)
+            }
         } description: {
             if let message { Text(message) }
         } actions: {
             if let actionTitle, let action {
-                Button(actionTitle, action: action).buttonStyle(.borderedProminent)
+                Button(actionTitle, action: action).buttonStyle(PrimaryActionStyle())
             }
         }
     }
@@ -62,7 +73,7 @@ struct ErrorStateView: View {
         } description: {
             Text(message)
         } actions: {
-            Button("Повторить", action: retry).buttonStyle(.borderedProminent)
+            Button("Повторить", action: retry).buttonStyle(PrimaryActionStyle())
         }
     }
 }

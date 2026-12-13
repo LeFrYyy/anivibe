@@ -9,13 +9,13 @@ final class AccentPalette {
 
 enum Theme {
     static let palette = AccentPalette()
-    // Графитовый фон, глубокий фиолетовый акцент, холодный голубой второстепенный акцент.
-    static let background = Color(light: 0xF5F5F8, dark: 0x111114)
-    static let surface = Color(light: 0xFFFFFF, dark: 0x1B1B20)
-    static let surfaceElevated = Color(light: 0xECECF1, dark: 0x25252C)
-    static let separator = Color(light: 0xDADAE2, dark: 0x2E2E36)
-    static let textPrimary = Color(light: 0x15151A, dark: 0xF2F2F5)
-    static let textSecondary = Color(light: 0x5E5E6B, dark: 0xA0A0AE)
+    // Холодный индиго в обеих темах. Цвет обложки используется только внутри иллюстраций.
+    static let background = Color(light: 0xF6F6FC, dark: 0x0D0E17)
+    static let surface = Color(light: 0xFFFFFF, dark: 0x191B29)
+    static let surfaceElevated = Color(light: 0xEDEDF7, dark: 0x25283B)
+    static let separator = Color(light: 0xDBDBEB, dark: 0x36394E)
+    static let textPrimary = Color(light: 0x18182C, dark: 0xF7F7FF)
+    static let textSecondary = Color(light: 0x585A71, dark: 0xAEB2CC)
     static var accent: Color {
         if let hex = palette.hex, let color = UIColor(hexString: hex) { return Color(color) }
         return Color("AccentColor")
@@ -28,9 +28,9 @@ enum Theme {
         let luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
         return luminance > 0.179 ? .black : .white
     }
-    static let secondaryAccent = Color(light: 0x007099, dark: 0x5CC8F2)
-    static let danger = Color(light: 0xC62E3A, dark: 0xFF6B6B)
-    static let success = Color(light: 0x187548, dark: 0x4CD18F)
+    static let secondaryAccent = Color(light: 0x006779, dark: 0x63DCD3)
+    static let danger = Color(light: 0xB32744, dark: 0xFF8498)
+    static let success = Color(light: 0x116943, dark: 0x4CD18F)
 
     enum Spacing {
         static let xs: CGFloat = 4
@@ -42,7 +42,7 @@ enum Theme {
     }
 
     enum Radius {
-        static let card: CGFloat = 16
+        static let card: CGFloat = 14
         static let panel: CGFloat = 24
         static let chip: CGFloat = 10
     }

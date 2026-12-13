@@ -103,6 +103,21 @@ public struct CatalogQuery: Hashable, Codable, Sendable {
         return sort
     }
 
+    /// Metadata filters also apply to cached suggestions and secondary search results.
+    public func matchesFilters(_ anime: Anime) -> Bool {
+        if yearFrom != nil || yearTo != nil {
+            guard let year = anime.year else { return false }
+            if let yearFrom, year < yearFrom { return false }
+            if let yearTo, year > yearTo { return false }
+        }
+        if let season, season != anime.season { return false }
+        if let status, status != anime.status { return false }
+        if !formats.isEmpty, anime.format.map(formats.contains) != true { return false }
+        return genres.isSubset(of: Set(anime.genres))
+    }
+
+    public static let maxGenres = 10
+
     public var hasActiveFilters: Bool {
         !genres.isEmpty || yearFrom != nil || yearTo != nil || status != nil || !formats.isEmpty || season != nil
     }
@@ -128,7 +143,7 @@ public struct CatalogQuery: Hashable, Codable, Sendable {
         }
         copy.page = max(1, min(page, 500))
         copy.perPage = max(1, min(perPage, 50))
-        copy.genres = Set(genres.prefix(10).map { String($0.prefix(40)) })
+        copy.genres = Set(genres.sorted().prefix(Self.maxGenres).map { String($0.prefix(40)) })
         if copy.status == .unknown { copy.status = nil }
         return copy
     }

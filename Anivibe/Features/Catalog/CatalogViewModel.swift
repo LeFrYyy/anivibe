@@ -6,7 +6,8 @@ import AnivibeCore
 final class CatalogViewModel {
     enum Phase: Equatable { case idle, loading, loaded, empty, failed(String) }
 
-    var query = CatalogQuery(sort: .popularity)
+    // effectiveSort falls back to popularity only while the search field is empty.
+    var query = CatalogQuery(sort: .relevance)
     private(set) var items: [Anime] = []
     private(set) var suggestions: [Anime] = []
     private(set) var phase: Phase = .idle
@@ -15,6 +16,8 @@ final class CatalogViewModel {
     private(set) var hasNextPage = false
     private(set) var pageLoadFailed = false
     private(set) var genres: [String] = []
+    private(set) var isLoadingGenres = false
+    private(set) var genresUnavailable = false
     private(set) var needsReload = true
 
     private let runner = LatestTaskRunner()
@@ -23,7 +26,7 @@ final class CatalogViewModel {
     @ObservationIgnored private var reloadRequestID: UUID?
     @ObservationIgnored private var isReloading = false
     @ObservationIgnored private var page = 1
-    @ObservationIgnored private var loadedQuery: CatalogQuery?
+    private(set) var loadedQuery: CatalogQuery?
     private var knownAnimePool: [Anime] = []
 
     /// Обработка изменения текста поиска в реальном времени.
@@ -31,22 +34,23 @@ final class CatalogViewModel {
         let text = query.trimmedSearch
         if text.isEmpty {
             suggestions = []
-            if query.sort == .relevance { query.sort = .popularity }
             reload(catalog: catalog, debounce: 0)
             return
         }
 
-        // 1. Мгновенные подсказки из пула известных тайтлов (0 мс задержки)
+        reload(catalog: catalog, debounce: 0.25)
+    }
+
+    private func localSuggestions(for text: String) {
+        // Мгновенные подсказки из пула известных тайтлов (0 мс задержки)
         let matches = knownAnimePool
+            .filter { query.matchesFilters($0) }
             .map { ($0, CatalogSearchRanking.score(query: text, anime: $0)) }
             .filter { $0.1 > 0 }
             .sorted { $0.1 > $1.1 }
             .map(\.0)
         // A query with no local matches must not keep suggestions from the previous text.
         self.suggestions = Array(matches.prefix(10))
-
-        // 2. Сетевой поиск с минимальным дебаунсом (0.25 сек)
-        reload(catalog: catalog, debounce: 0.25)
     }
 
     /// Новый поиск. Предыдущий запрос (и подгрузка страниц) отменяется.
@@ -61,10 +65,10 @@ final class CatalogViewModel {
         needsReload = true
         let requestID = UUID()
         reloadRequestID = requestID
-        var q = query.withPage(1)
+        let q = query.withPage(1)
         isSearchingLive = !q.trimmedSearch.isEmpty
-        // При вводе текста логичнее «по совпадению», если пользователь не выбрал иное.
-        if !q.trimmedSearch.isEmpty && q.sort == .popularity { q.sort = .relevance }
+        if isSearchingLive { localSuggestions(for: q.trimmedSearch) }
+        else { suggestions = [] }
         if phase != .loaded || items.isEmpty { phase = .loading }
         let searchQuery = q
         runner.run(debounce: debounce, operation: { try await catalog.search(searchQuery) }) { [weak self] result in
@@ -162,8 +166,14 @@ final class CatalogViewModel {
     }
 
     func loadGenres(catalog: CatalogService) async {
-        guard genres.isEmpty else { return }
-        genres = (try? await catalog.genres()) ?? []
+        guard genres.isEmpty, !isLoadingGenres else { return }
+        isLoadingGenres = true
+        genresUnavailable = false
+        defer { isLoadingGenres = false }
+        let result = (try? await catalog.genres()) ?? []
+        guard !Task.isCancelled else { return }
+        genres = result
+        genresUnavailable = result.isEmpty
     }
 
     /// Загружает локально сохранённые тайтлы для мгновенного поиска по мере ввода.

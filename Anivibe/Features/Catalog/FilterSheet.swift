@@ -4,6 +4,8 @@ import AnivibeCore
 struct FilterSheet: View {
     @Binding var query: CatalogQuery
     let genres: [String]
+    let genresUnavailable: Bool
+    let retryGenres: () async -> Void
     let apply: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var draft = CatalogQuery()
@@ -17,14 +19,23 @@ struct FilterSheet: View {
         NavigationStack {
             Form {
                 Section("Сортировка") {
-                    Picker("Сортировка", selection: $draft.sort) {
-                        ForEach(CatalogSort.userSelectable, id: \.self) { Text($0.localizedName).tag($0) }
+                    Picker("Порядок", selection: Binding(
+                        get: { draft.effectiveSort },
+                        set: { draft.sort = $0 }
+                    )) {
+                        ForEach(CatalogSort.userSelectable.filter { $0 != .relevance || !draft.trimmedSearch.isEmpty }, id: \.self) {
+                            Text($0.localizedName).tag($0)
+                        }
                     }
                 }
                 Section("Статус и год") {
                     Picker("Статус", selection: $draft.status) {
                         Text("Любой").tag(AiringStatus?.none)
                         ForEach(AiringStatus.filterable, id: \.self) { Text($0.localizedName).tag(Optional($0)) }
+                    }
+                    Picker("Сезон", selection: $draft.season) {
+                        Text("Любой").tag(AnimeSeason?.none)
+                        ForEach(AnimeSeason.allCases, id: \.self) { Text($0.localizedName).tag(Optional($0)) }
                     }
                     Picker("Год от", selection: $draft.yearFrom) {
                         Text("Любой").tag(Int?.none)
@@ -43,26 +54,38 @@ struct FilterSheet: View {
                     }
                 }
                 Section {
-                    if genres.isEmpty {
-                        Text("Список жанров загружается…").foregroundStyle(Theme.textSecondary)
+                    if genresUnavailable {
+                        Button("Загрузить жанры ещё раз") { Task { await retryGenres() } }
+                    } else if genres.isEmpty {
+                        ProgressView("Загружаем жанры…")
                     }
-                    ForEach(genres, id: \.self) { g in
-                        Toggle(g, isOn: Binding(
-                            get: { draft.genres.contains(g) },
-                            set: { on in if on { draft.genres.insert(g) } else { draft.genres.remove(g) } }))
+                    FlowLayout(spacing: 6) {
+                        ForEach(genres, id: \.self) { genre in
+                            let active = draft.genres.contains(genre)
+                            Button {
+                                if active { draft.genres.remove(genre) }
+                                else if draft.genres.count < CatalogQuery.maxGenres { draft.genres.insert(genre) }
+                            } label: {
+                                SelectionPill(title: CatalogLocalization.genre(genre), selected: active)
+                            }
+                            .buttonStyle(PosterPressStyle())
+                            .disabled(!active && draft.genres.count >= CatalogQuery.maxGenres)
+                        }
                     }
                 } header: {
                     Text("Жанры")
                 } footer: {
-                    Text("Выбранные жанры должны присутствовать все одновременно.")
+                    Text("Показывать аниме со всеми выбранными жанрами. Можно выбрать до \(CatalogQuery.maxGenres).")
                 }
             }
+            .scrollContentBackground(.hidden)
+            .screenBackground()
             .navigationTitle("Фильтры")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Сбросить") {
-                        draft = CatalogQuery(perPage: draft.perPage)
+                        draft = CatalogQuery(search: query.search, sort: .relevance, perPage: draft.perPage)
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {

@@ -5,6 +5,7 @@ import AnivibeCore
 
 struct HomeView: View {
     let openCatalog: () -> Void
+    let openSearch: () -> Void
     @Environment(AppEnvironment.self) private var env
     @Environment(LibraryStore.self) private var library
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -28,8 +29,17 @@ struct HomeView: View {
                         Label(error, systemImage: "exclamationmark.triangle")
                             .font(.subheadline).foregroundStyle(Theme.danger).padding(.horizontal, 16)
                     }
-                    if env.settings.foldersEnabled { foldersSection }
+                    if case .loaded(let feed) = model.state {
+                        HomeSpotlight(feed: feed)
+                    } else if case .loading = model.state {
+                        RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous)
+                            .fill(Theme.surfaceElevated)
+                            .frame(height: 296).padding(.horizontal, Theme.Spacing.l)
+                            .accessibilityHidden(true)
+                    }
                     continueSection
+                    if env.settings.libraryPinned { pinnedLibrary }
+                    if env.settings.foldersEnabled && !env.collections.collections.isEmpty { foldersSection }
                     recentEpisodesSection
                     feedSections
                     favoritesSection
@@ -38,10 +48,22 @@ struct HomeView: View {
                 .padding(.vertical, Theme.Spacing.l)
             }
             .screenBackground()
-            .navigationTitle("Anivibe")
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    HStack(spacing: 8) {
+                        Image("AppLogo").resizable().frame(width: 31, height: 31)
+                            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .accessibilityHidden(true)
+                        Text("Anivibe")
+                            .font(.system(.title2, design: .rounded, weight: .heavy))
+                            .foregroundStyle(Theme.textPrimary)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                }
                 if env.settings.foldersEnabled {
-                    ToolbarItem(placement: .topBarLeading) {
+                    ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             newFolderName = ""
                             showNewFolder = true
@@ -53,7 +75,7 @@ struct HomeView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(action: openCatalog) {
+                    Button(action: openSearch) {
                         Image(systemName: "magnifyingglass")
                             .font(.body.weight(.semibold))
                     }
@@ -67,12 +89,16 @@ struct HomeView: View {
                     guard env.collections.collection(id) != nil else { return }
                     openedFolder = id
                 }
+                .disabled(newFolderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Button("Отмена", role: .cancel) {}
             } message: {
                 Text("Собирайте аниме в папки — как приложения на экране «Домой».")
             }
             .navigationDestination(for: Anime.self) { AnimeDetailsView(anime: $0) }
             .navigationDestination(for: AnimeSnapshot.self) { AnimeDetailsView(snapshot: $0) }
+            .navigationDestination(for: LibrarySection.self) { section in
+                LibraryView(initialSection: section, embedded: true, onOpenCatalog: openCatalog)
+            }
             .refreshable {
                 async let feed: Void = model.load(catalog: env.catalog, force: true)
                 async let recent: Void = model.loadRecentEpisodes(catalog: env.catalog, force: true)
@@ -174,6 +200,39 @@ struct HomeView: View {
         }
     }
 
+    private var pinnedLibrary: some View {
+        let entries = library.snapshot.allListEntries
+        return VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            NavigationLink(value: LibrarySection.all) {
+                HStack {
+                    Text("Библиотека").font(.system(.title3, design: .rounded, weight: .bold))
+                        .foregroundStyle(Theme.textPrimary)
+                    Spacer()
+                    Text(FolderTile.countLabel(entries.count)).font(.subheadline)
+                    Image(systemName: "chevron.right").font(.caption.bold())
+                }
+                .frame(minHeight: 44)
+                .padding(.horizontal, Theme.Spacing.l)
+            }
+            if !entries.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: Theme.Spacing.m) {
+                        ForEach(entries.prefix(10)) { entry in
+                            NavigationLink(value: entry.anime) {
+                                PosterCard(title: entry.anime.title, coverURL: entry.anime.coverURL,
+                                           subtitle: entry.status?.localizedName ?? "Избранное")
+                                    .frame(width: 120)
+                            }
+                            .buttonStyle(PosterPressStyle())
+                            .folderMenu(entry.anime)
+                        }
+                    }
+                    .padding(.horizontal, Theme.Spacing.l)
+                }
+            }
+        }
+    }
+
     @ViewBuilder private var continueSection: some View {
         if !library.continueWatching.isEmpty {
             VStack(alignment: .leading, spacing: Theme.Spacing.m) {
@@ -182,13 +241,10 @@ struct HomeView: View {
                     LazyHStack(alignment: .top, spacing: Theme.Spacing.m) {
                         ForEach(library.continueWatching) { item in
                             NavigationLink(value: item.anime) {
-                                PosterCard(title: item.anime.title, coverURL: item.anime.coverURL,
-                                           subtitle: Self.continueSubtitle(item.resume),
-                                           progress: item.resume.isNextEpisode ? nil : item.resume.fraction,
-                                           // Новая серия уже доступна: последняя просмотренная
-                                           // закрыта, и следующая вышла (см. ResumePoint.isNextEpisode).
-                                           badge: item.resume.isNextEpisode ? "Новая серия" : nil)
-                                .frame(width: 130)
+                                ContinueCard(item: item, subtitle: Self.continueSubtitle(item.resume))
+                                    .containerRelativeFrame(.horizontal) { width, _ in
+                                        min(360, width - (library.continueWatching.count > 1 ? 60 : 32))
+                                    }
                             }
                             .buttonStyle(PosterPressStyle())
                             .folderMenu(item.anime)
@@ -259,7 +315,7 @@ struct HomeView: View {
             if !model.recommendations.isEmpty, let basis = model.recommendationsBasis {
                 PosterRow(title: "Рекомендации", subtitle: "Похоже на «\(basis)»", items: model.recommendations)
             } else {
-                PosterRow(title: "Рекомендации", subtitle: "Сейчас в тренде", items: feed.trending)
+                PosterRow(title: "Ещё в тренде", items: Array(feed.trending.dropFirst(5)))
             }
             PosterRow(title: "Недавно добавленные", items: feed.recentlyAdded)
         }
@@ -869,41 +925,50 @@ struct FolderMenuModifier: ViewModifier {
     @State private var newName = ""
 
     func body(content: Content) -> some View {
-        content
-            .contextMenu {
-                if showsPreview { libraryActions }
-                Menu {
-                    ForEach(env.collections.collections) { folder in
-                        Button {
-                            env.collections.toggle(anime, in: folder.id)
-                        } label: {
-                            if folder.contains(anime.id) {
-                                Label(folder.name, systemImage: "checkmark")
-                            } else {
-                                Label(folder.name, systemImage: "folder")
-                            }
-                        }
-                    }
-                    if !env.collections.collections.isEmpty { Divider() }
-                    Button {
-                        newName = ""
-                        askName = true
-                    } label: {
-                        Label("Новая папка…", systemImage: "folder.badge.plus")
-                    }
-                } label: {
-                    Label("В папку", systemImage: "folder")
+        if !env.settings.foldersEnabled && !showsPreview {
+            content
+        } else {
+            content
+                .contextMenu {
+                    if showsPreview { libraryActions }
+                    if env.settings.foldersEnabled { folderActions }
+                } preview: {
+                    if showsPreview { posterPreview }
                 }
-            } preview: {
-                if showsPreview { posterPreview }
+                .alert("Новая папка", isPresented: $askName) {
+                    TextField("Название", text: $newName)
+                    Button("Создать") { _ = env.collections.create(name: newName, with: anime) }
+                        .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button("Отмена", role: .cancel) {}
+                } message: {
+                    Text("«\(anime.title)» сразу окажется в ней.")
+                }
+        }
+    }
+
+    private var folderActions: some View {
+        Menu {
+            ForEach(env.collections.collections) { folder in
+                Button {
+                    env.collections.toggle(anime, in: folder.id)
+                } label: {
+                    if folder.contains(anime.id) {
+                        Label(folder.name, systemImage: "checkmark")
+                    } else {
+                        Label(folder.name, systemImage: "folder")
+                    }
+                }
             }
-            .alert("Новая папка", isPresented: $askName) {
-                TextField("Название", text: $newName)
-                Button("Создать") { _ = env.collections.create(name: newName, with: anime) }
-                Button("Отмена", role: .cancel) {}
-            } message: {
-                Text("«\(anime.title)» сразу окажется в ней.")
+            if !env.collections.collections.isEmpty { Divider() }
+            Button {
+                newName = ""
+                askName = true
+            } label: {
+                Label("Новая папка…", systemImage: "folder.badge.plus")
             }
+        } label: {
+            Label("В папку", systemImage: "folder")
+        }
     }
 
     /// Быстрые действия в превью: то, что нельзя повесить вторым contextMenu.
@@ -919,7 +984,7 @@ struct FolderMenuModifier: ViewModifier {
             Label(library.isFavorite(anime.id) ? "Убрать из избранного" : "В избранное",
                   systemImage: library.isFavorite(anime.id) ? "heart.slash" : "heart")
         }
-        Divider()
+        if env.settings.foldersEnabled { Divider() }
     }
 
     @ViewBuilder private var posterPreview: some View {

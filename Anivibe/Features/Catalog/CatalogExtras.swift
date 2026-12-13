@@ -88,8 +88,60 @@ struct RandomPickSheet: View {
     }
 }
 
-/// Зум-превью постера по удержанию живёт внутри `FolderMenuModifier`:
-/// SwiftUI оставляет только одно контекстное меню на view, поэтому вторым
-/// модификатором его навесить нельзя — пункты «В папку» и действия превью
-/// должны быть в одном `.contextMenu`.
+/// Keep the sort control visible in empty and error states as well as over results.
+struct CatalogSortBar: View {
+    let query: CatalogQuery
+    let select: (CatalogSort) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var options: [CatalogSort] {
+        CatalogSort.userSelectable.filter { $0 != .relevance || !query.trimmedSearch.isEmpty }
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(options, id: \.self) { sort in
+                        let selected = query.effectiveSort == sort
+                        Button {
+                            if !selected { select(sort) }
+                        } label: {
+                            SelectionPill(title: title(for: sort), icon: icon(for: sort), selected: selected)
+                        }
+                        .buttonStyle(PosterPressStyle())
+                        .accessibilityLabel(sort.localizedName)
+                        .id(sort)
+                    }
+                }
+                .padding(.horizontal, Theme.Spacing.l)
+            }
+            .onChange(of: query.effectiveSort, initial: true) { old, current in
+                withAnimation(AppMotion.selection(reduceMotion: reduceMotion || old == current)) {
+                    proxy.scrollTo(current, anchor: .center)
+                }
+            }
+        }
+    }
+
+    private func title(for sort: CatalogSort) -> String {
+        switch sort {
+        case .popularity: return "Популярное"
+        case .score: return "Рейтинг"
+        case .newest: return "Новинки"
+        case .relevance: return "Совпадения"
+        default: return sort.localizedName
+        }
+    }
+
+    private func icon(for sort: CatalogSort) -> String {
+        switch sort {
+        case .relevance: return "magnifyingglass"
+        case .popularity: return "heart.fill"
+        case .trending: return "flame.fill"
+        case .score: return "star.fill"
+        case .title: return "textformat"
+        case .newest, .recentlyAdded: return "calendar"
+        }
+    }
+}

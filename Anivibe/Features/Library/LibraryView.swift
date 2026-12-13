@@ -30,7 +30,6 @@ enum LibrarySection: Hashable, CaseIterable, Identifiable {
 struct LibraryView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var selectionNamespace
     @State private var section: LibrarySection = .list(.watching)
     @State private var search = ""
     @State private var confirmClear = false
@@ -75,6 +74,7 @@ struct LibraryView: View {
             .refreshable { await library.refresh() }
             .screenBackground()
             .navigationTitle("Библиотека")
+            .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск в разделе")
             // Лёгкий отклик на любую правку библиотеки: добавление, оценку,
             // избранное. Триггер — счётчик в сторе, поэтому вызывается один раз
@@ -95,7 +95,11 @@ struct LibraryView: View {
                 }
             }
             .animation(AppMotion.panel(reduceMotion: reduceMotion), value: undoMessage)
-            .onChange(of: library.visibleAccountID) { _, _ in dismissUndo() }
+            .onChange(of: library.visibleAccountID) { _, _ in
+                dismissUndo()
+                confirmClear = false
+                search = ""
+            }
             .toolbar {
                 if section == .history && !library.snapshot.history.isEmpty {
                     Button("Очистить") { confirmClear = true }
@@ -116,21 +120,9 @@ struct LibraryView: View {
                         Button {
                             section = item
                         } label: {
-                            Text("\(item.title) (\(counts[item, default: 0]))")
-                                .font(.subheadline.weight(.medium))
-                                .lineLimit(1)
-                                .padding(.horizontal, 14).frame(minHeight: 44)
-                                .background {
-                                    Capsule().fill(Theme.surfaceElevated)
-                                    if section == item {
-                                        Capsule().fill(Theme.accent)
-                                            .matchedGeometryEffect(id: "library.selection", in: selectionNamespace)
-                                    }
-                                }
-                                .foregroundStyle(section == item ? Theme.onAccent : Theme.textPrimary)
+                            SelectionPill(title: item.title, count: counts[item, default: 0], selected: section == item)
                         }
                         .buttonStyle(PosterPressStyle())
-                        .accessibilityAddTraits(section == item ? .isSelected : [])
                         .id(item)
                     }
                 }
@@ -237,9 +229,14 @@ struct LibraryView: View {
                                 Task { await deleteWithUndo(entry) }
                             }
                         }
-                        .listRowBackground(Theme.surface)
+                        .listRowSeparator(.hidden)
+                    .listRowBackground(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.surface))
                 }
             }
+            .listStyle(.plain)
+            .listRowSpacing(10)
+            .contentMargins(.horizontal, Theme.Spacing.l, for: .scrollContent)
+            .contentMargins(.bottom, 28, for: .scrollContent)
             .scrollContentBackground(.hidden)
         }
     }
@@ -272,7 +269,7 @@ struct LibraryView: View {
                 ForEach(history) { item in
                     NavigationLink(value: item.anime) {
                         HStack(spacing: Theme.Spacing.m) {
-                            PosterImage(url: item.anime.coverURL).frame(width: 44, height: 66)
+                            PosterImage(url: item.anime.coverURL, cornerRadius: 10).frame(width: 54, height: 81)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(item.anime.title).font(.subheadline.weight(.semibold)).lineLimit(2)
                                 Text("Серия \(item.episode) · \(item.watchedAt.formatted(.relative(presentation: .named)))")
@@ -287,9 +284,14 @@ struct LibraryView: View {
                     .swipeActions {
                         Button("Удалить", role: .destructive) { Task { await library.removeHistoryItem(item.id) } }
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.surface))
                 }
             }
+            .listStyle(.plain)
+            .listRowSpacing(10)
+            .contentMargins(.horizontal, Theme.Spacing.l, for: .scrollContent)
+            .contentMargins(.bottom, 28, for: .scrollContent)
             .scrollContentBackground(.hidden)
         }
     }
@@ -301,11 +303,14 @@ private struct LibraryRow: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.m) {
-            PosterImage(url: entry.anime.coverURL).frame(width: 52, height: 78)
+            PosterImage(url: entry.anime.coverURL, cornerRadius: 10).frame(width: 62, height: 93)
             VStack(alignment: .leading, spacing: 4) {
-                Text(entry.anime.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+                Text(entry.anime.title).font(.headline).foregroundStyle(Theme.textPrimary).lineLimit(2)
                 HStack(spacing: 6) {
-                    if let status = entry.status { Text(status.localizedName) }
+                    if let status = entry.status {
+                        Label(status.localizedName, systemImage: status.systemImage)
+                            .foregroundStyle(status == .completed ? Theme.success : Theme.textSecondary)
+                    }
                     if entry.isFavorite { Image(systemName: "heart.fill").foregroundStyle(Theme.accent) }
                 }
                 .font(.caption).foregroundStyle(Theme.textSecondary)
@@ -315,7 +320,7 @@ private struct LibraryRow: View {
                         .font(.caption).foregroundStyle(Theme.textSecondary)
                     if let total = entry.anime.episodeCount, total > 0 {
                         let watched = p?.isFinished == true ? Double(last) : Double(last) - 1 + (p?.fraction ?? 0)
-                        ProgressBar(value: watched / Double(total)).frame(height: 3).frame(maxWidth: 160)
+                        ProgressBar(value: watched / Double(total)).frame(height: 4).padding(.top, 4)
                     }
                 }
             }

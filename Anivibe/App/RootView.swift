@@ -1,13 +1,24 @@
 import SwiftUI
 
-enum AppTab: Hashable { case home, catalog, library, profile }
+enum AppTab: String, Hashable {
+    case home, catalog, library, profile
+
+    static var initial: AppTab {
+        #if DEBUG && targetEnvironment(simulator)
+        if let route = ProcessInfo.processInfo.environment["ANIVIBE_PREVIEW_TAB"],
+           let tab = AppTab(rawValue: route) { return tab }
+        #endif
+        return .home
+    }
+}
 
 struct RootView: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(SessionStore.self) private var session
     @Environment(\.scenePhase) private var scenePhase
-    @State private var tab: AppTab = .home
+    @State private var tab: AppTab = .initial
     @State private var showSplash = true
+    @State private var searchRequested = false
     /// ID тайтла, открытый из виджета (deep link). Каталог сам сбросит его после перехода.
     @State private var catalogAnimeID: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -15,10 +26,10 @@ struct RootView: View {
     var body: some View {
         ZStack {
             TabView(selection: $tab) {
-                HomeView(openCatalog: { tab = .catalog })
+                HomeView(openCatalog: { tab = .catalog }, openSearch: { searchRequested = true; tab = .catalog })
                     .tabItem { Label("Главная", systemImage: "house") }
                     .tag(AppTab.home)
-                CatalogView(openAnimeID: $catalogAnimeID)
+                CatalogView(openAnimeID: $catalogAnimeID, searchRequested: $searchRequested)
                     .tabItem { Label("Каталог", systemImage: "square.grid.2x2") }
                     .tag(AppTab.catalog)
                 LibraryView(onOpenCatalog: { tab = .catalog })
