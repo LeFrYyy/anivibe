@@ -51,7 +51,7 @@ private struct SpotlightCover: View {
                 Spacer(minLength: 4)
                 if let score = anime.averageScore { ScoreBadge(score: score) }
             }
-            Spacer(minLength: 84)
+            Spacer(minLength: 60)
             Text(anime.title.preferred)
                 .font(.system(.title, design: .rounded, weight: .heavy))
                 .lineLimit(2)
@@ -89,15 +89,20 @@ private struct SpotlightCover: View {
         .padding(18)
         .frame(maxWidth: .infinity, minHeight: 296, alignment: .leading)
         .background {
-            ZStack {
-                Color(red: 0.14, green: 0.13, blue: 0.27)
+            let base = Color(red: 0.06, green: 0.06, blue: 0.12)
+            ZStack(alignment: .top) {
+                base
+                // Keep more of the extra-wide AniList image visible above the title.
                 PosterImage(url: anime.bannerURL ?? anime.coverURL, placeholderColorHex: anime.coverColorHex, cornerRadius: 0)
-                LinearGradient(stops: [
-                    .init(color: .black.opacity(0.20), location: 0),
-                    .init(color: .clear, location: 0.23),
-                    .init(color: .black.opacity(0.70), location: 0.60),
-                    .init(color: .black.opacity(0.94), location: 1)
-                ], startPoint: .top, endPoint: .bottom)
+                    .overlay {
+                        LinearGradient(stops: [
+                            .init(color: .black.opacity(0.18), location: 0),
+                            .init(color: .clear, location: 0.28),
+                            .init(color: base.opacity(0.74), location: 0.75),
+                            .init(color: base, location: 1)
+                        ], startPoint: .top, endPoint: .bottom)
+                    }
+                    .padding(.bottom, 76)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))

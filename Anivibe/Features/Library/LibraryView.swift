@@ -230,7 +230,7 @@ struct LibraryView: View {
                             }
                         }
                         .listRowSeparator(.hidden)
-                    .listRowBackground(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.surface))
+                        .listRowBackground(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.surface))
                 }
             }
             .listStyle(.plain)

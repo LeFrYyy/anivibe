@@ -13,9 +13,13 @@ for runtime, devices in json.load(sys.stdin)["devices"].items():
     version = tuple(map(int, runtime.split(".iOS-")[1].split("-")))
     for device in devices:
         if device["name"].startswith("iPhone") and version >= (17,):
-            choices.append((version, device["name"].endswith(" Pro"), device["udid"]))
-print(max(choices)[2])
+            choices.append((version[0] == 18, version, device["name"].endswith(" Pro"), device["udid"]))
+print(max(choices)[-1])
 ')
+if [[ "${1:-}" == "boot" ]]; then
+    xcrun simctl boot "$device"
+    exit 0
+fi
 mkdir -p screenshots
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
@@ -32,5 +36,9 @@ capture() {
 capture home dark 24
 capture catalog dark 16
 capture library light 4
-capture profile dark 4
+capture profile dark 5
 capture home light 10
+# Exercise the same navigation route as the widget.
+xcrun simctl openurl "$device" "anivibe://anime/16498"
+sleep 12
+xcrun simctl io "$device" screenshot "screenshots/details-light.png"

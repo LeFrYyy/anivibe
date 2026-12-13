@@ -31,14 +31,7 @@ final class CatalogViewModel {
 
     /// Обработка изменения текста поиска в реальном времени.
     func handleSearchTextChange(catalog: CatalogService) {
-        let text = query.trimmedSearch
-        if text.isEmpty {
-            suggestions = []
-            reload(catalog: catalog, debounce: 0)
-            return
-        }
-
-        reload(catalog: catalog, debounce: 0.25)
+        reload(catalog: catalog, debounce: query.trimmedSearch.isEmpty ? 0 : 0.25)
     }
 
     private func localSuggestions(for text: String) {
@@ -65,12 +58,11 @@ final class CatalogViewModel {
         needsReload = true
         let requestID = UUID()
         reloadRequestID = requestID
-        let q = query.withPage(1)
-        isSearchingLive = !q.trimmedSearch.isEmpty
-        if isSearchingLive { localSuggestions(for: q.trimmedSearch) }
+        let searchQuery = query.withPage(1)
+        isSearchingLive = !searchQuery.trimmedSearch.isEmpty
+        if isSearchingLive { localSuggestions(for: searchQuery.trimmedSearch) }
         else { suggestions = [] }
         if phase != .loaded || items.isEmpty { phase = .loading }
-        let searchQuery = q
         runner.run(debounce: debounce, operation: { try await catalog.search(searchQuery) }) { [weak self] result in
             guard let self, self.reloadRequestID == requestID else { return }
             self.reloadRequestID = nil

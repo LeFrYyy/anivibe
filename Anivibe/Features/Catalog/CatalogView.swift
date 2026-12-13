@@ -4,7 +4,7 @@ import AnivibeCore
 struct CatalogView: View {
     /// ID тайтла для перехода из deep link (виджет). Каталог открывает его и сбрасывает.
     var openAnimeID: Binding<Int?> = .constant(nil)
-    var searchRequested: Binding<Bool> = .constant(false)
+    var requestedAction: Binding<CatalogAction?> = .constant(nil)
     @Environment(AppEnvironment.self) private var env
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var posterTransition
@@ -88,11 +88,11 @@ struct CatalogView: View {
         .onChange(of: openAnimeID.wrappedValue, initial: true) { _, _ in
             openDeepLinkedAnime()
         }
-        .onChange(of: searchRequested.wrappedValue, initial: true) { _, requested in
-            guard requested else { return }
+        .onChange(of: requestedAction.wrappedValue, initial: true) { _, action in
+            guard let action else { return }
             path = NavigationPath()
-            isSearchPresented = true
-            searchRequested.wrappedValue = false
+            isSearchPresented = action == .search
+            requestedAction.wrappedValue = nil
         }
         .onDisappear { model.cancelRequests() }
     }

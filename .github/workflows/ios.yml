@@ -177,6 +177,11 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             2>&1 | tee simulator-build.log
+      - name: Start clean simulator for manual screenshots
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: bash scripts/capture_ios.sh boot
       - name: Compile Release for iPhone
         shell: bash
         run: |
@@ -241,7 +246,7 @@ jobs:
       - name: Capture iPhone screens on manual builds
         if: github.event_name == 'workflow_dispatch'
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: bash scripts/capture_ios.sh
       - name: Upload simulator screenshots
         if: always() && github.event_name == 'workflow_dispatch'

@@ -128,7 +128,7 @@ final class SharedWatchCoordinator {
             defer { isCommandPending = false }
             do {
                 let episodes = try await service.episodes(anilistId: context.episode.anilistId, after: context.episode.sortOrder, userId: context.userId)
-                guard validAccount, let next = episodes.filter({ $0.animeId == context.episode.animeId && $0.sortOrder > context.episode.sortOrder }).min(by: { $0.sortOrder < $1.sortOrder }) else {
+                guard validAccount, let next = episodes.filter({ $0.animeId == self.context.episode.animeId && $0.sortOrder > self.context.episode.sortOrder }).min(by: { $0.sortOrder < $1.sortOrder }) else {
                     message = "Следующей подтверждённой серии нет в каталоге."; return
                 }
                 let value = try await service.action(roomId: context.roomId, action: "next", episodeId: next.id, userId: context.userId)

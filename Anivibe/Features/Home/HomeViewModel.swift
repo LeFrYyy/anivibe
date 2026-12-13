@@ -7,6 +7,7 @@ final class HomeViewModel {
     enum State { case idle, loading, loaded(HomeFeed), failed(String) }
 
     private(set) var state: State = .idle
+    private(set) var refreshFailed = false
     private(set) var recommendations: [Anime] = []
     private(set) var recommendationsBasis: String?
     private(set) var recentEpisodes: [AiredEpisode] = []
@@ -31,6 +32,7 @@ final class HomeViewModel {
         do {
             let feed = try await catalog.homeFeed()
             guard !Task.isCancelled, feedRequestID == requestID else { return }
+            refreshFailed = false
             state = .loaded(feed)
         } catch {
             guard feedRequestID == requestID else { return }
@@ -38,7 +40,11 @@ final class HomeViewModel {
                 if case .loading = state { state = .idle }
                 return
             }
-            state = .failed((error as? APIError)?.userMessage ?? "Не удалось загрузить главную.")
+            if case .loaded = state {
+                refreshFailed = true
+            } else {
+                state = .failed((error as? APIError)?.userMessage ?? "Не удалось загрузить главную.")
+            }
         }
     }
 

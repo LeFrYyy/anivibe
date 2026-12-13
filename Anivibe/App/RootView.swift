@@ -12,30 +12,42 @@ enum AppTab: String, Hashable {
     }
 }
 
+enum CatalogAction: Equatable { case browse, search }
+
 struct RootView: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(SessionStore.self) private var session
     @Environment(\.scenePhase) private var scenePhase
     @State private var tab: AppTab = .initial
     @State private var showSplash = true
-    @State private var searchRequested = false
+    @State private var catalogAction: CatalogAction?
+    @State private var foldersRequested = false
     /// ID тайтла, открытый из виджета (deep link). Каталог сам сбросит его после перехода.
     @State private var catalogAnimeID: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private func openCatalog(_ action: CatalogAction) {
+        catalogAction = action
+        tab = .catalog
+    }
+
     var body: some View {
         ZStack {
             TabView(selection: $tab) {
-                HomeView(openCatalog: { tab = .catalog }, openSearch: { searchRequested = true; tab = .catalog })
+                HomeView(openCatalog: { openCatalog(.browse) }, openSearch: { openCatalog(.search) },
+                         foldersRequested: $foldersRequested)
                     .tabItem { Label("Главная", systemImage: "house") }
                     .tag(AppTab.home)
-                CatalogView(openAnimeID: $catalogAnimeID, searchRequested: $searchRequested)
+                CatalogView(openAnimeID: $catalogAnimeID, requestedAction: $catalogAction)
                     .tabItem { Label("Каталог", systemImage: "square.grid.2x2") }
                     .tag(AppTab.catalog)
-                LibraryView(onOpenCatalog: { tab = .catalog })
+                LibraryView(onOpenCatalog: { openCatalog(.browse) })
                     .tabItem { Label("Библиотека", systemImage: "books.vertical") }
                     .tag(AppTab.library)
-                ProfileView(openCollections: { tab = .home })
+                ProfileView(openCollections: {
+                    foldersRequested = true
+                    tab = .home
+                })
                     .tabItem { Label("Профиль", systemImage: "person.crop.circle") }
                     .tag(AppTab.profile)
             }

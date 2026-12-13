@@ -6,6 +6,7 @@ import AnivibeCore
 struct HomeView: View {
     let openCatalog: () -> Void
     let openSearch: () -> Void
+    @Binding var foldersRequested: Bool
     @Environment(AppEnvironment.self) private var env
     @Environment(LibraryStore.self) private var library
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -20,104 +21,81 @@ struct HomeView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                    if env.catalog.isDemo {
-                        DemoBanner()
+            homeScroll
+                .screenBackground()
+                .navigationTitle("")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        HStack(spacing: 8) {
+                            Image("AppLogo").resizable().frame(width: 31, height: 31)
+                                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                .accessibilityHidden(true)
+                            Text("Anivibe")
+                                .font(.system(.title2, design: .rounded, weight: .heavy))
+                                .foregroundStyle(Theme.textPrimary)
+                                .accessibilityAddTraits(.isHeader)
+                        }
                     }
-                    if env.settings.foldersEnabled, let error = env.collections.errorMessage {
-                        Label(error, systemImage: "exclamationmark.triangle")
-                            .font(.subheadline).foregroundStyle(Theme.danger).padding(.horizontal, 16)
+                    if env.settings.foldersEnabled {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button {
+                                newFolderName = ""
+                                showNewFolder = true
+                            } label: {
+                                Image(systemName: "folder.badge.plus")
+                                    .font(.body.weight(.semibold))
+                            }
+                            .accessibilityLabel("Создать папку")
+                        }
                     }
-                    if case .loaded(let feed) = model.state {
-                        HomeSpotlight(feed: feed)
-                    } else if case .loading = model.state {
-                        RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous)
-                            .fill(Theme.surfaceElevated)
-                            .frame(height: 296).padding(.horizontal, Theme.Spacing.l)
-                            .accessibilityHidden(true)
-                    }
-                    continueSection
-                    if env.settings.libraryPinned { pinnedLibrary }
-                    if env.settings.foldersEnabled && !env.collections.collections.isEmpty { foldersSection }
-                    recentEpisodesSection
-                    feedSections
-                    favoritesSection
-                    catalogShortcut
-                }
-                .padding(.vertical, Theme.Spacing.l)
-            }
-            .screenBackground()
-            .navigationTitle("")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    HStack(spacing: 8) {
-                        Image("AppLogo").resizable().frame(width: 31, height: 31)
-                            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                            .accessibilityHidden(true)
-                        Text("Anivibe")
-                            .font(.system(.title2, design: .rounded, weight: .heavy))
-                            .foregroundStyle(Theme.textPrimary)
-                            .accessibilityAddTraits(.isHeader)
-                    }
-                }
-                if env.settings.foldersEnabled {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            newFolderName = ""
-                            showNewFolder = true
-                        } label: {
-                            Image(systemName: "folder.badge.plus")
+                        Button(action: openSearch) {
+                            Image(systemName: "magnifyingglass")
                                 .font(.body.weight(.semibold))
                         }
-                        .accessibilityLabel("Создать папку")
+                        .accessibilityLabel("Поиск в каталоге")
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(action: openSearch) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.body.weight(.semibold))
+                .alert("Новая папка", isPresented: $showNewFolder) {
+                    TextField("Название", text: $newFolderName)
+                    Button("Создать") {
+                        let id = env.collections.create(name: newFolderName)
+                        guard env.collections.collection(id) != nil else { return }
+                        openedFolder = id
                     }
-                    .accessibilityLabel("Поиск в каталоге")
+                    .disabled(newFolderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button("Отмена", role: .cancel) {}
+                } message: {
+                    Text("Собирайте аниме в папки — как приложения на экране «Домой».")
                 }
-            }
-            .alert("Новая папка", isPresented: $showNewFolder) {
-                TextField("Название", text: $newFolderName)
-                Button("Создать") {
-                    let id = env.collections.create(name: newFolderName)
-                    guard env.collections.collection(id) != nil else { return }
-                    openedFolder = id
+                .navigationDestination(for: Anime.self) { AnimeDetailsView(anime: $0) }
+                .navigationDestination(for: AnimeSnapshot.self) { AnimeDetailsView(snapshot: $0) }
+                .navigationDestination(for: LibrarySection.self) { section in
+                    LibraryView(initialSection: section, embedded: true, onOpenCatalog: openCatalog)
                 }
-                .disabled(newFolderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Button("Отмена", role: .cancel) {}
-            } message: {
-                Text("Собирайте аниме в папки — как приложения на экране «Домой».")
-            }
-            .navigationDestination(for: Anime.self) { AnimeDetailsView(anime: $0) }
-            .navigationDestination(for: AnimeSnapshot.self) { AnimeDetailsView(snapshot: $0) }
-            .navigationDestination(for: LibrarySection.self) { section in
-                LibraryView(initialSection: section, embedded: true, onOpenCatalog: openCatalog)
-            }
-            .refreshable {
-                async let feed: Void = model.load(catalog: env.catalog, force: true)
-                async let recent: Void = model.loadRecentEpisodes(catalog: env.catalog, force: true)
-                _ = await (feed, recent)
-            }
-            .onChange(of: env.collections.activeAccountID) { _, _ in
-                openedFolder = nil; path = NavigationPath(); editingFolders = false; draggedFolder = nil
-                showNewFolder = false; deleteFolderID = nil
-            }
-            .onChange(of: env.settings.foldersEnabled) { _, enabled in
-                guard !enabled else { return }
-                openedFolder = nil; editingFolders = false; draggedFolder = nil
-                showNewFolder = false; deleteFolderID = nil
-            }
-            .task { await model.load(catalog: env.catalog) }
-            .task { await model.loadRecentEpisodes(catalog: env.catalog) }
-            .task(id: library.continueWatching.first?.anime.id) {
-                await model.loadRecommendations(catalog: env.catalog, basedOn: library.continueWatching.first)
-            }
+                .refreshable {
+                    async let feed: Void = model.load(catalog: env.catalog, force: true)
+                    async let recent: Void = model.loadRecentEpisodes(catalog: env.catalog, force: true)
+                    _ = await (feed, recent)
+                }
+                .onChange(of: env.collections.activeAccountID) { _, _ in
+                    openedFolder = nil; path = NavigationPath(); editingFolders = false; draggedFolder = nil
+                    showNewFolder = false; deleteFolderID = nil
+                }
+                .onChange(of: env.settings.foldersEnabled) { _, enabled in
+                    guard !enabled else { return }
+                    openedFolder = nil; editingFolders = false; draggedFolder = nil
+                    showNewFolder = false; deleteFolderID = nil
+                }
+                .task { await model.load(catalog: env.catalog) }
+                .task { await model.loadRecentEpisodes(catalog: env.catalog) }
+                .task(id: library.continueWatching.first?.anime.id) {
+                    await model.loadRecommendations(catalog: env.catalog, basedOn: library.continueWatching.first)
+                }
+        }
+        .onChange(of: foldersRequested, initial: true) { _, requested in
+            if requested && !path.isEmpty { path = NavigationPath() }
         }
         .allowsHitTesting(openedFolder == nil)
         .accessibilityHidden(openedFolder != nil)
@@ -142,6 +120,58 @@ struct HomeView: View {
         }
         .confirmationDialog("Удалить папку?", isPresented: Binding(get: { deleteFolderID != nil }, set: { if !$0 { deleteFolderID = nil } }), titleVisibility: .visible) {
             Button("Удалить", role: .destructive) { if let id = deleteFolderID { env.collections.delete(id) }; deleteFolderID = nil }
+        }
+    }
+
+    private var homeScroll: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+                    if env.catalog.isDemo {
+                        DemoBanner()
+                    }
+                    if env.settings.foldersEnabled, let error = env.collections.errorMessage {
+                        Label(error, systemImage: "exclamationmark.triangle")
+                            .font(.subheadline).foregroundStyle(Theme.danger).padding(.horizontal, 16)
+                    }
+                    if model.refreshFailed {
+                        Label("Не удалось обновить подборки. Потяните вниз, чтобы повторить.", systemImage: "wifi.exclamationmark")
+                            .font(.footnote).foregroundStyle(Theme.textSecondary)
+                            .padding(.horizontal, Theme.Spacing.l)
+                    }
+                    if case .loaded(let feed) = model.state {
+                        HomeSpotlight(feed: feed)
+                    } else if case .loading = model.state {
+                        RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous)
+                            .fill(Theme.surfaceElevated)
+                            .frame(height: 296).padding(.horizontal, Theme.Spacing.l)
+                            .accessibilityHidden(true)
+                    }
+                    continueSection
+                    if env.settings.libraryPinned { pinnedLibrary }
+                    if env.settings.foldersEnabled && !env.collections.collections.isEmpty {
+                        foldersSection.id("home.folders")
+                    }
+                    recentEpisodesSection
+                    feedSections
+                    favoritesSection
+                    catalogShortcut
+                }
+                .padding(.vertical, Theme.Spacing.l)
+            }
+            .onChange(of: foldersRequested && path.isEmpty, initial: true) { _, requested in
+                guard requested else { return }
+                foldersRequested = false
+                guard env.settings.foldersEnabled else { return }
+                if env.collections.collections.isEmpty {
+                    newFolderName = ""
+                    showNewFolder = true
+                } else {
+                    withAnimation(AppMotion.panel(reduceMotion: reduceMotion)) {
+                        proxy.scrollTo("home.folders", anchor: .top)
+                    }
+                }
+            }
         }
     }
 
@@ -243,7 +273,7 @@ struct HomeView: View {
                             NavigationLink(value: item.anime) {
                                 ContinueCard(item: item, subtitle: Self.continueSubtitle(item.resume))
                                     .containerRelativeFrame(.horizontal) { width, _ in
-                                        min(360, width - (library.continueWatching.count > 1 ? 60 : 32))
+                                        max(0, min(360, width - (library.continueWatching.count > 1 ? 60 : 32)))
                                     }
                             }
                             .buttonStyle(PosterPressStyle())
@@ -270,12 +300,12 @@ struct HomeView: View {
         if !model.recentEpisodes.isEmpty {
             VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                 HStack {
-                    SectionHeader(title: "Недавно вышедшие")
+                    SectionHeader(title: "Новые серии")
                     Spacer()
                     NavigationLink {
                         RecentEpisodesView(items: model.recentEpisodes)
                     } label: {
-                        Text("Все").font(.subheadline.weight(.medium))
+                        Text("Все").font(.subheadline.weight(.semibold)).frame(minWidth: 44, minHeight: 44)
                     }
                     .padding(.trailing, Theme.Spacing.l)
                 }
@@ -285,7 +315,8 @@ struct HomeView: View {
                             NavigationLink(value: item.anime) {
                                 PosterCard(title: item.anime.title.preferred, coverURL: item.anime.coverURL,
                                            colorHex: item.anime.coverColorHex,
-                                           subtitle: "Серия \(item.episode) · \(RecentEpisodesView.relative(item.airedAt))")
+                                           subtitle: RecentEpisodesView.relative(item.airedAt),
+                                           badge: "Серия \(item.episode)")
                                     .frame(width: 120)
                             }
                             .buttonStyle(PosterPressStyle())
@@ -446,7 +477,7 @@ struct RecentEpisodesView: View {
                 .listStyle(.plain)
             }
         }
-        .navigationTitle("Недавно вышедшие · 7 дней")
+        .navigationTitle("Серии за неделю")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
