@@ -399,11 +399,11 @@ struct ProfileView: View {
                 if session.isSyncing { ProgressView() }
             }
             if let date = session.lastSync {
-                Text("Обновлено " + date.formatted(date: .abbreviated, time: .shortened))
+                Text("Библиотека обновлена " + date.formatted(date: .abbreviated, time: .shortened))
                     .font(.subheadline).foregroundStyle(Theme.textSecondary)
             }
             if let message = session.lastSyncMessage {
-                Text(message).font(.subheadline).foregroundStyle(Theme.textSecondary)
+                Text(message).font(.subheadline).foregroundStyle(Theme.textSecondary).textSelection(.enabled)
             }
             if env.settings.foldersEnabled, let error = env.collections.errorMessage {
                 Label(error, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Theme.danger)

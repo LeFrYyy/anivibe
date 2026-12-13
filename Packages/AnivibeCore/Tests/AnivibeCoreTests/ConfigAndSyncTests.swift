@@ -200,6 +200,51 @@ final class SyncTests: XCTestCase {
         XCTAssertFalse(newRequests.first?.url?.query?.contains("+") ?? true, "плюс в дате экранируется")
     }
 
+    func testBulkUpsertsSendNullsForClearedAndOptionalFields() async throws {
+        let clock = Clock()
+        let user = AuthUser(id: "user-1", email: nil)
+        let session = AuthSession(accessToken: "tok", refreshToken: "r", expiresAt: clock.now.addingTimeInterval(3600), user: user)
+        let library = LibraryRepository(persistence: InMemoryLibraryPersistence(), now: { clock.now })
+        try await library.switchAccount(userID: user.id)
+        let first = AnimeSnapshot(id: 1, title: "First")
+        let second = AnimeSnapshot(id: 2, title: "Second",
+                                   coverURL: URL(string: "https://example.com/poster.jpg"), episodeCount: 12)
+        await library.recordProgress(anime: first, episode: 1, position: 10, duration: 100)
+        let firstSnapshot = await library.snapshot()
+        let firstHistory = try XCTUnwrap(firstSnapshot.history.first)
+        await library.removeHistoryItem(id: firstHistory.id)
+        await library.setStatus(nil, for: first)
+        await library.recordProgress(anime: second, episode: 1, position: 10, duration: 100)
+
+        let t = StubTransport { req in
+            guard req.httpMethod == "POST" else { return (200, Data("[]".utf8), [:]) }
+            let rows = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(req.httpBody)) as? [[String: Any]])
+            let keys = Set(rows.first?.keys.map { $0 } ?? [])
+            guard rows.allSatisfy({ Set($0.keys) == keys }) else {
+                return (400, Data(#"{"code":"PGRST102","message":"All object keys must match"}"#.utf8), [:])
+            }
+            return (201, Data(), [:])
+        }
+        let auth = SupabaseAuthClient(config: config, transport: t, store: InMemoryTokenStore(session), now: { clock.now })
+        let sync = SupabaseSyncService(config: config, transport: t, auth: auth, library: library, now: { clock.now })
+        let report = try await sync.sync()
+        XCTAssertEqual(report.pushed, 6)
+
+        let entryPost = try XCTUnwrap(t.requests.first { $0.httpMethod == "POST" && $0.url?.lastPathComponent == "library_entries" })
+        let entries = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(entryPost.httpBody)) as? [[String: Any]])
+        let cleared = try XCTUnwrap(entries.first { $0["anime_id"] as? Int == 1 })
+        XCTAssertTrue(cleared["status"] is NSNull)
+        XCTAssertTrue(cleared["episode_count"] is NSNull)
+        XCTAssertTrue(cleared["cover_url"] is NSNull)
+
+        let historyPost = try XCTUnwrap(t.requests.first { $0.httpMethod == "POST" && $0.url?.lastPathComponent == "watch_history" })
+        let history = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(historyPost.httpBody)) as? [[String: Any]])
+        let tombstone = try XCTUnwrap(history.first { $0["anime_id"] as? Int == 1 })
+        let current = try XCTUnwrap(history.first { $0["anime_id"] as? Int == 2 })
+        XCTAssertTrue(tombstone["deleted_at"] is String)
+        XCTAssertTrue(current["deleted_at"] is NSNull)
+    }
+
     func testSyncRequiresSignIn() async {
         let t = StubTransport { _ in (200, Data(), [:]) }
         let library = LibraryRepository(persistence: InMemoryLibraryPersistence())
@@ -217,7 +262,16 @@ final class SyncTests: XCTestCase {
         await library.setStatus(.watching, for: AnimeSnapshot(id: 1, title: "A"))
         let auth = SupabaseAuthClient(config: config, transport: t, store: InMemoryTokenStore(session), now: { clock.now })
         let sync = SupabaseSyncService(config: config, transport: t, auth: auth, library: library, now: { clock.now })
-        do { _ = try await sync.sync(); XCTFail() } catch { XCTAssertEqual(error as? APIError, .forbidden) }
+        do {
+            _ = try await sync.sync()
+            XCTFail("Expected write to be denied")
+        } catch {
+            let failure = error as? SupabaseSyncService.RESTError
+            XCTAssertEqual(failure?.underlying, .forbidden)
+            XCTAssertEqual(failure?.table, "library_entries")
+            XCTAssertEqual(failure?.isWrite, true)
+            XCTAssertEqual(failure?.code, "42501")
+        }
         let s = await library.snapshot()
         XCTAssertNil(s.lastSyncAt, "при ошибке отметка синхронизации не сдвигается")
     }

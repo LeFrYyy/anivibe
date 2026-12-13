@@ -13,6 +13,28 @@ public actor SupabaseSyncService {
         public let finishedAt: Date
     }
 
+    public struct RESTError: Error, Equatable, Sendable {
+        public let table: String
+        public let isWrite: Bool
+        public let underlying: APIError
+        public let code: String?
+
+        public var userMessage: String {
+            let action = isWrite ? "записи" : "чтения"
+            let detail: String
+            switch code {
+            case "PGRST205", "42P01": detail = "Таблица недоступна через API Supabase."
+            case "PGRST204", "42703", "42P10": detail = "Схема таблицы отличается от ожидаемой."
+            case "23514": detail = "Одна из записей не прошла проверку базы данных."
+            default: detail = underlying.userMessage
+            }
+            let suffix = code.map { " Код \($0)." } ?? ""
+            return "Ошибка \(action) \(table). \(detail)\(suffix)"
+        }
+    }
+
+    private struct ErrorCode: Decodable { let code: String? }
+
     private let config: AppConfiguration.Supabase
     private let transport: HTTPTransport
     private let auth: SupabaseAuthClient
@@ -104,7 +126,7 @@ public actor SupabaseSyncService {
                 "Prefer": "resolution=merge-duplicates,return=minimal"
             ])
             let (data, response) = try await transport.send(request)
-            if let error = APIError.from(status: response.statusCode, data: data, headers: response) { throw error }
+            try Self.validate(response, data: data, table: table, isWrite: true)
         }
     }
 
@@ -130,7 +152,7 @@ public actor SupabaseSyncService {
                 "apikey": config.anonKey, "Authorization": "Bearer \(token)"
             ])
             let (data, response) = try await transport.send(request)
-            if let error = APIError.from(status: response.statusCode, data: data, headers: response) { throw error }
+            try Self.validate(response, data: data, table: table, isWrite: false)
             let rows: [Row]
             do { rows = try Self.decoder.decode([Row].self, from: data) }
             catch { throw APIError.decoding(String(describing: error)) }
@@ -138,6 +160,15 @@ public actor SupabaseSyncService {
             if rows.count < 500 { return output }
             offset += rows.count
         }
+    }
+
+    private static func validate(_ response: HTTPURLResponse, data: Data, table: String, isWrite: Bool) throws {
+        guard let error = APIError.from(status: response.statusCode, data: data, headers: response) else { return }
+        let code = (try? JSONDecoder().decode(ErrorCode.self, from: data))?.code
+        let safeCode = code.flatMap { value in
+            value.range(of: #"^(?:[0-9A-Z]{5}|PGRST[0-9]{3})$"#, options: .regularExpression) == nil ? nil : value
+        }
+        throw RESTError(table: table, isWrite: isWrite, underlying: error, code: safeCode)
     }
 
     static let iso: ISO8601DateFormatter = {
@@ -202,6 +233,26 @@ struct EntryRow: Codable {
         updated_at = entry.updatedAt
     }
 
+    // Bulk upserts require the same keys on every row. Explicit nulls also clear
+    // the corresponding columns when an existing row is updated.
+    private enum CodingKeys: String, CodingKey {
+        case user_id, anime_id, title, cover_url, episode_count, status, is_favorite, last_episode, is_deleted, updated_at
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var row = encoder.container(keyedBy: CodingKeys.self)
+        try row.encode(user_id, forKey: .user_id)
+        try row.encode(anime_id, forKey: .anime_id)
+        try row.encode(title, forKey: .title)
+        try row.encode(cover_url, forKey: .cover_url)
+        try row.encode(episode_count, forKey: .episode_count)
+        try row.encode(status, forKey: .status)
+        try row.encode(is_favorite, forKey: .is_favorite)
+        try row.encode(last_episode, forKey: .last_episode)
+        try row.encode(is_deleted, forKey: .is_deleted)
+        try row.encode(updated_at, forKey: .updated_at)
+    }
+
     var model: LibraryEntry {
         LibraryEntry(anime: AnimeSnapshot(id: anime_id, title: title, coverURL: cover_url.flatMap(URL.init(string:)), episodeCount: episode_count),
                      status: status.flatMap(LibraryStatus.init(rawValue:)), isFavorite: is_favorite,
@@ -256,6 +307,24 @@ struct HistoryRow: Codable {
         cover_url = item.anime.coverURL?.absoluteString
         episode = item.episode
         watched_at = item.watchedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case deleted_at, updated_at, source_key, id, user_id, anime_id, title, cover_url, episode, watched_at
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var row = encoder.container(keyedBy: CodingKeys.self)
+        try row.encode(deleted_at, forKey: .deleted_at)
+        try row.encode(updated_at, forKey: .updated_at)
+        try row.encode(source_key, forKey: .source_key)
+        try row.encode(id, forKey: .id)
+        try row.encode(user_id, forKey: .user_id)
+        try row.encode(anime_id, forKey: .anime_id)
+        try row.encode(title, forKey: .title)
+        try row.encode(cover_url, forKey: .cover_url)
+        try row.encode(episode, forKey: .episode)
+        try row.encode(watched_at, forKey: .watched_at)
     }
 
     var model: HistoryItem {

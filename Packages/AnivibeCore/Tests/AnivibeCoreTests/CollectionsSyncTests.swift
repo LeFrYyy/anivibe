@@ -80,6 +80,22 @@ final class CollectionsCloudTests: XCTestCase {
         catch { XCTAssertEqual(error as? AuthError, .notSignedIn) }
         XCTAssertTrue(transport.requests.isEmpty)
     }
+    func testMissingTableIsReportedAsAFolderReadFailure() async {
+        let transport = StubTransport { _ in
+            (404, Data(#"{"code":"PGRST205","message":"Could not find account_collections"}"#.utf8), [:])
+        }
+        do {
+            _ = try await service(transport).syncCollections([], expectedUserID: owner)
+            XCTFail("Expected the missing table to be reported")
+        } catch {
+            let failure = error as? SupabaseSyncService.RESTError
+            XCTAssertEqual(failure?.table, "account_collections")
+            XCTAssertEqual(failure?.isWrite, false)
+            XCTAssertEqual(failure?.code, "PGRST205")
+            XCTAssertTrue(failure?.userMessage.contains("Таблица недоступна") == true)
+        }
+    }
+
     func testFolderPayloadIncludesOrderItemsAndDeletionAndUsesUserJWT() async throws {
         let record = CollectionSyncRecord(folder: AnimeCollection(name: "A", items: [AnimeSnapshot(id: 1,title: "Title")]), rank: 3, isDeleted: true)
         let rows = [CollectionRow(record: record, userID: owner)]

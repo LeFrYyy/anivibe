@@ -47,7 +47,6 @@ final class SessionStore {
             library.hideVisibleOnAccountFailure(); collections.clearVisibleOnAccountFailure(); tierList.clearVisibleOnAccountFailure()
             errorMessage = "Не удалось открыть данные аккаунта. Исходные файлы сохранены."; user = nil; return
         }
-        lastSync = library.snapshot.lastSyncAt
         await syncIfNeeded(reason: .launch)
     }
 
@@ -130,40 +129,69 @@ final class SessionStore {
             isSyncing = false
             if needsAnotherSync { needsAnotherSync = false; scheduleSync() }
         }
+        var finished: [String] = []
+        var failures: [String] = []
         do {
-            let report = try await sync.sync()
-            guard user?.id == account else { return }
-            let localFolders = try collections.recordsForSync(accountID: account)
-            let remoteFolders = try await sync.syncCollections(localFolders, expectedUserID: account)
-            guard user?.id == account else { return }
-            try collections.mergeRemote(remoteFolders, accountID: account)
-            // Tier list sync stays isolated so an unmigrated backend does not block library/folder sync.
-            if let localTier = try? tierList.payloadForSync(accountID: account),
-               let remoteTier = try? await sync.syncTierList(localTier, expectedUserID: account),
-               user?.id == account {
-                try? tierList.mergeRemote(remoteTier, accountID: account)
-            } else if let remoteTier = try? await sync.syncTierList(nil, expectedUserID: account),
-                      user?.id == account {
-                try? tierList.mergeRemote(remoteTier, accountID: account)
+            try await syncSection("Библиотека", finished: &finished, failures: &failures) {
+                let report = try await sync.sync()
+                guard user?.id == account else { throw CancellationError() }
+                lastSync = report.finishedAt
             }
-            lastSync = report.finishedAt
-            lastSyncMessage = "Библиотека и папки обновлены. Отправлено: \(report.pushed + localFolders.count), получено: \(report.pulled + remoteFolders.count)"
             await library.refresh()
-        } catch let e as AuthError {
             guard user?.id == account else { return }
-            if e == .sessionExpired || e == .notSignedIn {
-                user = nil; AvatarImageLoader.shared.reset()
-                do { try await activateStorage(userID: nil) } catch { library.hideVisibleOnAccountFailure(); collections.clearVisibleOnAccountFailure(); tierList.clearVisibleOnAccountFailure() }
+
+            try await syncSection("Папки", finished: &finished, failures: &failures) {
+                let local = try collections.recordsForSync(accountID: account)
+                let remote = try await sync.syncCollections(local, expectedUserID: account)
+                guard user?.id == account else { throw CancellationError() }
+                try collections.mergeRemote(remote, accountID: account)
             }
-            lastSyncMessage = e.userMessage
-        } catch let e as APIError {
+            try await syncSection("Тир-листы", finished: &finished, failures: &failures) {
+                let local = try tierList.payloadForSync(accountID: account)
+                let remote = try await sync.syncTierList(local, expectedUserID: account)
+                guard user?.id == account else { throw CancellationError() }
+                try tierList.mergeRemote(remote, accountID: account)
+            }
             guard user?.id == account else { return }
-            await library.refresh()
-            lastSyncMessage = "Синхронизация не завершена (проверьте миграцию social_sharing_collections): \(e.userMessage)"
+            if !finished.isEmpty {
+                failures.insert("Синхронизировано — " + finished.joined(separator: ", ").lowercased() + ".", at: 0)
+            }
+            lastSyncMessage = failures.joined(separator: "\n")
+        } catch let error as AuthError {
+            guard user?.id == account else { return }
+            if error == .sessionExpired || error == .notSignedIn {
+                user = nil
+                lastSync = nil
+                AvatarImageLoader.shared.reset()
+                do { try await activateStorage(userID: nil) } catch {
+                    library.hideVisibleOnAccountFailure()
+                    collections.clearVisibleOnAccountFailure()
+                    tierList.clearVisibleOnAccountFailure()
+                }
+            }
+            lastSyncMessage = error.userMessage
         } catch {
-            guard user?.id == account else { return }
-            await library.refresh()
-            lastSyncMessage = "Синхронизация библиотеки и папок не завершена."
+            // An account change or task cancellation supersedes this attempt.
+        }
+    }
+
+    private func syncSection(_ name: String, finished: inout [String], failures: inout [String],
+                             work: () async throws -> Void) async throws {
+        try Task.checkCancellation()
+        do {
+            try await work()
+            finished.append(name)
+        } catch let error as AuthError {
+            throw error
+        } catch {
+            if Task.isCancelled || error is CancellationError || (error as? APIError) == .cancelled {
+                throw CancellationError()
+            }
+            let detail: String
+            if let rest = error as? SupabaseSyncService.RESTError { detail = rest.userMessage }
+            else if let api = error as? APIError { detail = api.userMessage }
+            else { detail = "Проверьте локальное хранилище." }
+            failures.append("\(name) — не удалось синхронизировать. \(detail)")
         }
     }
 
@@ -177,6 +205,8 @@ final class SessionStore {
         library.allowAccountStorage()
         AvatarImageLoader.shared.reset()
         await library.refresh()
+        lastSync = library.snapshot.lastSyncAt
+        lastSyncMessage = nil
     }
 
     /// Изменения библиотеки отправляются пачкой через 8 секунд тишины.
@@ -185,8 +215,9 @@ final class SessionStore {
         debounceTask?.cancel()
         debounceTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 8_000_000_000)
-            guard !Task.isCancelled else { return }
-            await self?.syncIfNeeded(reason: .localChange)
+            guard !Task.isCancelled, let self else { return }
+            self.debounceTask = nil
+            await self.syncIfNeeded(reason: .localChange)
         }
     }
 

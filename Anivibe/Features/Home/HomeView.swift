@@ -139,14 +139,6 @@ struct HomeView: View {
                             .font(.footnote).foregroundStyle(Theme.textSecondary)
                             .padding(.horizontal, Theme.Spacing.l)
                     }
-                    if case .loaded(let feed) = model.state {
-                        HomeSpotlight(feed: feed)
-                    } else if case .loading = model.state {
-                        RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous)
-                            .fill(Theme.surfaceElevated)
-                            .frame(height: 296).padding(.horizontal, Theme.Spacing.l)
-                            .accessibilityHidden(true)
-                    }
                     continueSection
                     if env.settings.libraryPinned { pinnedLibrary }
                     if env.settings.foldersEnabled && !env.collections.collections.isEmpty {
@@ -345,8 +337,6 @@ struct HomeView: View {
             PosterRow(title: "Новинки · \(feed.seasonLabel)", items: feed.seasonal)
             if !model.recommendations.isEmpty, let basis = model.recommendationsBasis {
                 PosterRow(title: "Рекомендации", subtitle: "Похоже на «\(basis)»", items: model.recommendations)
-            } else {
-                PosterRow(title: "Ещё в тренде", items: Array(feed.trending.dropFirst(5)))
             }
             PosterRow(title: "Недавно добавленные", items: feed.recentlyAdded)
         }
