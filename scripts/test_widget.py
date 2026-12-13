@@ -69,6 +69,14 @@ class WidgetSourceTests(unittest.TestCase):
         self.assertIn("WidgetSnapshotStore.write(", bridge)
         self.assertIn("WidgetCenter.shared.reloadAllTimelines()", bridge)
 
+    def test_storage_failure_clears_widget_and_failed_writes_can_retry(self):
+        store = source("Anivibe/Core/LibraryStore.swift")
+        hiding = store.split("func hideVisibleOnAccountFailure()", 1)[1].split("func allowAccountStorage()", 1)[0]
+        self.assertIn("WidgetBridge.publish(continueWatching: [], libraryCount: 0)", hiding)
+        self.assertIn("publishedLibraryCount = -1", hiding)
+        refresh = store.split("func refresh() async", 1)[1].split("// MARK: Queries", 1)[0]
+        self.assertLess(refresh.index("if WidgetBridge.publish("), refresh.index("publishedContinueWatching = view."))
+
     def test_snapshot_store_uses_shared_app_group_and_stays_offline(self):
         snapshot = source("Packages/AnivibeCore/Sources/AnivibeCore/Models/WidgetSnapshot.swift")
         self.assertIn("containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier)", snapshot)

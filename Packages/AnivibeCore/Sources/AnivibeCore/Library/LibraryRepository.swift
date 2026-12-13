@@ -184,13 +184,30 @@ public actor LibraryRepository {
 
     /// Отметить серию просмотренной без воспроизведения.
     public func markEpisodeWatched(anime: AnimeSnapshot, episode: Int, watched: Bool = true) {
+        guard episode > 0 else { return }
         let key = ProgressKey(animeId: anime.id, episode: episode)
+        let index = state.progress.firstIndex { $0.key == key }
+        let time = now()
+        let editDate = index.map { nextEditDate(time, after: state.progress[$0].updatedAt) } ?? time
         if watched {
-            let existingDuration = state.progress.first { $0.key == key }?.duration ?? 0
+            let existingDuration = index.map { state.progress[$0].duration } ?? 0
             let duration = existingDuration > 0 ? existingDuration : 1
-            recordProgress(anime: anime, episode: episode, position: duration, duration: duration)
+            recordProgress(anime: anime, episode: episode, position: duration, duration: duration, recordedAt: editDate)
         } else {
-            state.progress.removeAll { $0.key == key }
+            guard let index, !state.progress[index].isReset else { return }
+            // Removing the local row only allowed the next sync to restore the
+            // server's watched flag. Upload an explicit, newer reset instead.
+            state.progress[index] = WatchProgress(animeId: anime.id, episode: episode,
+                                                  position: 0, duration: 0, updatedAt: editDate)
+            if let entry = state.entry(for: anime.id), entry.lastEpisode == episode {
+                let latest = state.latestProgress(animeId: anime.id)
+                mutateEntry(entry.anime, persistNow: false) { updated in
+                    updated.lastEpisode = latest?.episode
+                    if updated.status == .completed, episode == entry.anime.episodeCount {
+                        updated.status = .watching
+                    }
+                }
+            }
             persist()
         }
     }
@@ -296,6 +313,16 @@ public actor LibraryRepository {
     public func setLastSync(_ date: Date) {
         state.lastSyncAt = date
         persist()
+    }
+
+    /// Take the watermark and payload in one actor turn. A concurrent sign-out or
+    /// account change cannot put a different user's rows into this upload.
+    func syncBatch(for accountID: String) -> (since: Date?, entries: [LibraryEntry],
+                                              progress: [WatchProgress], history: [HistoryItem])? {
+        guard activeAccountID == accountID else { return nil }
+        let since = state.lastSyncAt
+        let batch = changes(since: since)
+        return (since, batch.entries, batch.progress, batch.history)
     }
 
     /// Изменения после даты (для отправки на сервер).

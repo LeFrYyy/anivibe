@@ -1,10 +1,16 @@
 import SwiftUI
+import UIKit
 
 /// Мини-палитра виджета. Намеренно независима от `Theme` приложения:
-/// у виджета свой таргет и он не должен тянуть UIKit-зависимый дизайн-код.
+/// Виджет собирается отдельно и не использует ассеты основного приложения.
 enum WidgetTheme {
     /// Акцент совпадает с базовым акцентом приложения (`Theme.accent`).
-    static let accent = Color(red: 0x84 / 255, green: 0x67 / 255, blue: 0xFF / 255)
+    static let accent = Color(uiColor: UIColor { traits in
+        if traits.userInterfaceStyle == .dark {
+            return UIColor(red: 0xA9 / 255, green: 0xA2 / 255, blue: 1, alpha: 1)
+        }
+        return UIColor(red: 0x53 / 255, green: 0x40 / 255, blue: 0xCA / 255, alpha: 1)
+    })
     static let secondaryText = Color.secondary
     static let progressTrack = Color.primary.opacity(0.15)
 

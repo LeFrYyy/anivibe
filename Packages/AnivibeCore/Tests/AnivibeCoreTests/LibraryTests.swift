@@ -188,6 +188,53 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(s.entry(for: 1)?.lastEpisode, 3)
     }
 
+    func testUnwatchSurvivesOlderServerRowsAndRestartsWithoutPhantomResume() async throws {
+        let clock = Clock()
+        let store = InMemoryLibraryPersistence()
+        let r = repo(clock, store: store)
+        await r.markEpisodeWatched(anime: anime, episode: 3)
+        let watched = await r.progress(animeId: 1, episode: 3)
+        let old = try XCTUnwrap(watched)
+        await r.markEpisodeWatched(anime: anime, episode: 3, watched: false)
+        let changes = await r.changes(since: old.updatedAt)
+        let reset = try XCTUnwrap(changes.progress.first)
+        XCTAssertTrue(reset.isReset)
+        XCTAssertEqual(changes.entries.first?.status, .watching)
+        await r.merge(entries: [], progress: [old], history: [])
+        let restarted = repo(clock, store: store)
+        let point = await restarted.resumePoint(for: anime)
+        let items = await restarted.continueWatching()
+        XCTAssertNil(point)
+        XCTAssertTrue(items.isEmpty)
+
+        let other = repo(clock)
+        await other.merge(entries: [], progress: [old], history: [])
+        await other.merge(entries: [], progress: [ProgressRow(progress: reset, userID: "u").model], history: [])
+        let unmarked = await other.progress(animeId: 1, episode: 3)
+        XCTAssertNil(unmarked)
+        await other.markEpisodeWatched(anime: anime, episode: 3)
+        let watchedAgain = await other.progress(animeId: 1, episode: 3)
+        XCTAssertEqual(watchedAgain?.isFinished, true)
+    }
+
+    func testCatalogueResetDoesNotEraseSourceProgressOrSeekToStart() async {
+        let clock = Clock()
+        let r = repo(clock)
+        await r.recordProgress(anime: anime, episode: 2, position: 20, duration: 100, sourceKey: "voice")
+        clock.advance(1)
+        await r.markEpisodeWatched(anime: anime, episode: 2)
+        clock.advance(1)
+        await r.markEpisodeWatched(anime: anime, episode: 2, watched: false)
+        let point = await r.resumePoint(for: anime)
+        XCTAssertEqual(point?.sourceKey, "voice")
+        XCTAssertEqual(point?.position, 20)
+        clock.advance(1)
+        await r.recordProgress(anime: anime, episode: 2, position: 0, duration: 100)
+        let restarted = await r.progress(animeId: 1, episode: 2)
+        XCTAssertEqual(restarted?.position, 0)
+        XCTAssertEqual(restarted?.duration, 100)
+    }
+
     func testHistoryLimitAndClear() async {
         let clock = Clock()
         let r = repo(clock)

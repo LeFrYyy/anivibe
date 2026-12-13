@@ -83,6 +83,10 @@ public struct WatchProgress: Hashable, Codable, Sendable {
 
     public var key: ProgressKey { ProgressKey(animeId: animeId, episode: episode, sourceKey: sourceKey) }
 
+    /// Zero position with no duration carries no resume information. For catalogue
+    /// episodes this also represents a manual reset in the existing sync format.
+    var isReset: Bool { sourceKey == nil && position == 0 && duration == 0 }
+
     public var fraction: Double {
         guard duration > 0, position.isFinite else { return 0 }
         return min(1, max(0, position / duration))
@@ -98,7 +102,7 @@ public struct WatchProgress: Hashable, Codable, Sendable {
     /// Старые файлы округляли даты до секунды. При равенстве дат используем
     /// последнюю открытую серию, затем порядок записи, а не первый элемент массива.
     static func latest(in progress: [WatchProgress], preferredEpisode: Int? = nil) -> WatchProgress? {
-        progress.enumerated().max { lhs, rhs in
+        progress.enumerated().lazy.filter { !$0.element.isReset }.max { lhs, rhs in
             if lhs.element.updatedAt != rhs.element.updatedAt {
                 return lhs.element.updatedAt < rhs.element.updatedAt
             }
@@ -184,7 +188,7 @@ public struct LibrarySnapshot: Codable, Hashable, Sendable {
     }
 
     public func progress(animeId: Int, episode: Int, sourceKey: String? = nil) -> WatchProgress? {
-        progress.first { $0.animeId == animeId && $0.episode == episode && $0.sourceKey == sourceKey }
+        progress.first { !$0.isReset && $0.animeId == animeId && $0.episode == episode && $0.sourceKey == sourceKey }
     }
 
     public func latestProgress(animeId: Int, episode: Int? = nil) -> WatchProgress? {

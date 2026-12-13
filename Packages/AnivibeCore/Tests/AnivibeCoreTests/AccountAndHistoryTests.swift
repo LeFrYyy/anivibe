@@ -22,6 +22,30 @@ final class AccountAndHistoryTests: XCTestCase {
         try await repo.switchAccount(userID: nil)
         snapshot = await repo.snapshot(); XCTAssertEqual(snapshot.entries.map(\.id), [1])
     }
+    func testUploadBatchIsScopedToTheExpectedAccountAndWatermark() async throws {
+        let clock = Clock()
+        let repo = LibraryRepository(persistence: InMemoryLibraryPersistence(), now: { clock.now })
+        try await repo.switchAccount(userID: "A")
+        await repo.setStatus(.planned, for: .init(id: 1, title: "Synced"))
+        let watermark = clock.now
+        await repo.setLastSync(watermark)
+        clock.advance(2)
+        await repo.recordProgress(anime: .init(id: 2, title: "New"), episode: 1, position: 5, duration: 30)
+        let batch = await repo.syncBatch(for: "A")
+        XCTAssertEqual(batch?.since, watermark)
+        XCTAssertEqual(batch?.entries.map(\.id), [2])
+        XCTAssertEqual(batch?.progress.map(\.animeId), [2])
+        XCTAssertEqual(batch?.history.map(\.anime.id), [2])
+
+        try await repo.switchAccount(userID: "B")
+        await repo.setStatus(.watching, for: .init(id: 3, title: "Private"))
+        let wrongAccount = await repo.syncBatch(for: "A")
+        XCTAssertNil(wrongAccount)
+        try await repo.switchAccount(userID: nil)
+        let guest = await repo.syncBatch(for: "A")
+        XCTAssertNil(guest)
+    }
+
     func testHistoryDeletionSurvivesRemoteMergeAndPersistence() async throws {
         let clock = Clock()
         let store = InMemoryLibraryPersistence()

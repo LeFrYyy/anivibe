@@ -35,12 +35,10 @@ public actor SupabaseSyncService {
         defer { isRunning = false }
 
         let session = try await auth.validSession()
-        guard await library.activeAccountID == session.user.id else { throw AuthError.notSignedIn }
         let startedAt = now()
-        let snapshot = await library.snapshot()
-        let since = snapshot.lastSyncAt
-        let changes = await library.changes(since: since)
         let userID = session.user.id
+        guard let changes = await library.syncBatch(for: userID) else { throw AuthError.notSignedIn }
+        let since = changes.since
 
         // 1. Отправляем локальные изменения.
         if !changes.entries.isEmpty {

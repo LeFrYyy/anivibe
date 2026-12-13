@@ -33,6 +33,9 @@ final class LibraryStore {
     func hideVisibleOnAccountFailure() {
         refreshGeneration = UUID(); isAccountStorageAvailable = false; snapshot = .empty; continueWatching = []
         visibleAccountID = nil
+        publishedContinueWatching = []
+        publishedLibraryCount = -1
+        WidgetBridge.publish(continueWatching: [], libraryCount: 0)
         errorMessage = "Хранилище аккаунта недоступно. Исходные файлы сохранены."
     }
     func allowAccountStorage() { refreshGeneration = UUID(); isAccountStorageAvailable = true }
@@ -51,10 +54,12 @@ final class LibraryStore {
         if errorMessage != view.errorMessage { errorMessage = view.errorMessage }
         // Виджет обновляем только при реальном изменении списка: иначе каждая
         // синхронизация писала бы файл в App Group и перезапускала таймлайн.
-        if publishedContinueWatching != view.continueWatching || publishedLibraryCount != view.snapshot.visibleEntries.count {
-            publishedContinueWatching = view.continueWatching
-            publishedLibraryCount = view.snapshot.visibleEntries.count
-            WidgetBridge.publish(continueWatching: view.continueWatching, libraryCount: publishedLibraryCount)
+        let count = view.snapshot.visibleEntries.count
+        if publishedContinueWatching != view.continueWatching || publishedLibraryCount != count {
+            if WidgetBridge.publish(continueWatching: view.continueWatching, libraryCount: count) {
+                publishedContinueWatching = view.continueWatching
+                publishedLibraryCount = count
+            }
         }
     }
 

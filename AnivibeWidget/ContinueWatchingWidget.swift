@@ -47,10 +47,10 @@ private struct EmptyWidgetView: View {
             Image(systemName: "play.circle")
                 .font(.title)
                 .foregroundStyle(WidgetTheme.secondaryText)
-            Text("Продолжить нечего")
+            Text("Продолжить просмотр")
                 .font(.caption.weight(.medium))
                 .multilineTextAlignment(.center)
-            Text("Начните смотреть аниме в приложении")
+            Text("Здесь появятся ваши серии")
                 .font(.caption2)
                 .foregroundStyle(WidgetTheme.secondaryText)
                 .multilineTextAlignment(.center)
@@ -171,7 +171,7 @@ private struct WidgetProgressBar: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(WidgetTheme.progressTrack)
                 Capsule().fill(WidgetTheme.accent)
-                    .frame(width: max(height, geo.size.width * value))
+                    .frame(width: geo.size.width * value)
             }
         }
         .frame(height: height)
