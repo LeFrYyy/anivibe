@@ -4,6 +4,8 @@
 <dict>
 	<key>CFBundleDisplayName</key>
 	<string>Anivibe</string>
+	<key>AnivibeAppGroup</key>
+	<string>$(ANIVIBE_APP_GROUP)</string>
 	<key>AnivibeSupabaseURL</key>
 	<string>$(ANIVIBE_SUPABASE_URL)</string>
 	<key>AnivibeSupabaseAnonKey</key>

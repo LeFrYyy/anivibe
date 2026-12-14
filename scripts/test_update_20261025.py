@@ -7,6 +7,21 @@ def source(path):
     return (ROOT / path).read_text(encoding='utf-8')
 
 class UpdateSourceTests(unittest.TestCase):
+    def test_double_tap_and_opening_use_the_same_transport(self):
+        layer = source('Anivibe/Features/Player/PlayerLayerView.swift')
+        self.assertIn('doubleTap.numberOfTapsRequired = 2', layer)
+        self.assertIn('tap.require(toFail: doubleTap)', layer)
+        self.assertIn('doubleTap.require(toFail: hold)', layer)
+        self.assertIn('recognizer.location(in: view).x < view.bounds.midX', layer)
+        screen = source('Anivibe/Features/Player/PlayerScreen.swift')
+        self.assertIn('doubleTap: jump', screen)
+        self.assertIn('model.jump(direction)', screen)
+        bar = source('Anivibe/Features/Player/PlayerControlsView.swift').split('var episodeActions:', 1)[1].split('private func controlLabel', 1)[0]
+        self.assertNotIn('showSources', bar)
+        self.assertLess(bar.index('showSettings'), bar.index('showEpisodes'))
+        self.assertLess(bar.index('showEpisodes'), bar.index('model.jump(.opening)'))
+        self.assertLess(bar.index('model.jump(.opening)'), bar.index('model.playNextEpisode'))
+
     def test_hold_uses_native_surface_not_control_overlay(self):
         layer = source('Anivibe/Features/Player/PlayerLayerView.swift')
         self.assertIn('hold.minimumPressDuration = PlaybackSpeedBoost.activationDelay', layer)

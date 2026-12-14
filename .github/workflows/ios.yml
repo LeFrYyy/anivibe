@@ -17,7 +17,7 @@ concurrency:
 jobs:
   test:
     name: AnivibeCore tests
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -147,7 +147,7 @@ jobs:
   build:
     needs: [test, database, avatar]
     name: Compile iOS and package IPA
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -210,6 +210,9 @@ jobs:
           rm -rf Payload Anivibe.ipa
           mkdir Payload
           ditto "$APP" "Payload/Anivibe.app"
+          # Keep the requested App Group visible to the installer even without a
+          # developer certificate. Both bundles still need device provisioning.
+          python3 scripts/prepare_resigning.py Payload/Anivibe.app
           ditto -c -k --norsrc --keepParent Payload Anivibe.ipa
           unzip -t Anivibe.ipa
           python3 - <<'PY'

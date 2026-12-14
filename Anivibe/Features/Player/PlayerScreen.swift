@@ -75,11 +75,17 @@ private struct PlayerContent: View {
     @State private var hideTask: Task<Void, Never>?
     @State private var showSources = false
     @State private var showEpisodes = false
+    @State private var jumpFeedback: JumpFeedback?
+
+    private struct JumpFeedback: Identifiable {
+        let id = UUID()
+        let jump: PlaybackJump
+    }
 
     var body: some View {
         ZStack {
             PlayerLayerView(player: model.player, pip: pip, gestures: PlayerSurfaceGestures(
-                tap: toggleControls, holdBegan: beginSpeedBoost, holdEnded: model.endSpeedBoost))
+                tap: toggleControls, doubleTap: jump, holdBegan: beginSpeedBoost, holdEnded: model.endSpeedBoost))
                 .ignoresSafeArea()
                 .accessibilityAction { toggleControls() }
                 .accessibilityLabel("Видео")
@@ -104,11 +110,30 @@ private struct PlayerContent: View {
 
             if controlsVisible || model.phase != .ready {
                 PlayerControlsView(model: model, pip: pip, close: close,
-                                   showSources: { showSources = true },
                                    showEpisodes: { showEpisodes = true },
                                    showSettings: { showSettings = true },
                                    interacted: scheduleHide)
                     .transition(.opacity)
+            }
+
+            if let feedback = jumpFeedback {
+                let back = feedback.jump == .backward
+                Label(back ? "−10 с" : "+10 с", systemImage: back ? "gobackward.10" : "goforward.10")
+                    .font(.subheadline.bold().monospacedDigit())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12).padding(.vertical, 9)
+                    .background(.black.opacity(0.7), in: Capsule())
+                    .frame(maxWidth: .infinity, alignment: back ? .leading : .trailing)
+                    .padding(.horizontal, 20)
+                    .offset(y: controlsVisible ? -56 : 0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+                    .task(id: feedback.id) {
+                        do { try await Task.sleep(for: .milliseconds(650)) } catch { return }
+                        guard jumpFeedback?.id == feedback.id else { return }
+                        withAnimation(AppMotion.fade(reduceMotion: reduceMotion)) { jumpFeedback = nil }
+                    }
             }
 
             if model.isSpeedBoosted {
@@ -199,6 +224,14 @@ private struct PlayerContent: View {
         }
     }
 
+    private func jump(_ direction: PlaybackJump) {
+        guard scenePhase == .active, model.phase == .ready, !model.isSpeedBoosted,
+              !pip.isActive, webPlayback == nil, !showEpisodes, !showSettings, !showSources else { return }
+        model.jump(direction)
+        jumpFeedback = JumpFeedback(jump: direction)
+        if controlsVisible { scheduleHide() }
+    }
+
     private func beginSpeedBoost() -> Bool {
         guard model.beginSpeedBoost(blockedByUI: interactionBlocked || pip.isActive) else { return false }
         hideTask?.cancel()
@@ -214,6 +247,8 @@ private struct PlayerContent: View {
 
     private func scheduleHide() {
         hideTask?.cancel()
+        // A seek or a short rebuffer should not uncover hidden controls.
+        if !controlsVisible, model.phase == .ready, model.isPlaying || model.isScrubbing || model.isBuffering { return }
         controls.interact(at: Date(), blocked: interactionBlocked || !model.isPlaying)
         guard !interactionBlocked, model.isPlaying else { return }
         hideTask = Task {

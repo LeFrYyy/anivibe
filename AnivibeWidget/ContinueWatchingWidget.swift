@@ -1,5 +1,6 @@
 import WidgetKit
 import SwiftUI
+import UIKit
 import AnivibeCore
 
 /// Виджет «Продолжить просмотр». Тап открывает deep link `anivibe://anime/<id>`.
@@ -10,7 +11,7 @@ struct ContinueWatchingWidget: Widget {
                 .containerBackground(.fill.tertiary, for: .widget)
         }
         .configurationDisplayName("Продолжить просмотр")
-        .description("Последние тайтлы из вашей библиотеки — тап открывает тайтл в приложении.")
+        .description("Последнее аниме из «Продолжить просмотр», номер серии и прогресс.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
@@ -20,161 +21,106 @@ struct ContinueWatchingWidgetView: View {
     let entry: ContinueWatchingEntry
 
     var body: some View {
-        let items = Array(entry.snapshot.continueWatching.prefix(limit))
-        if items.isEmpty {
-            EmptyWidgetView()
+        if let item = entry.snapshot.primaryItem {
+            layout(item)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .widgetURL(WidgetSnapshot.deepLink(for: item.id))
+                .accessibilityElement(children: .combine)
         } else {
-            switch family {
-            case .systemSmall: SmallWidgetView(item: items[0])
-            default: ListWidgetView(items: items)
+            VStack(spacing: 6) {
+                Image(systemName: entry.hasSharedContainer ? "play.circle" : "exclamationmark.triangle")
+                    .font(.title2).foregroundStyle(WidgetTheme.accent).widgetAccentable()
+                Text("Продолжить просмотр").font(.caption.bold())
+                Text(entry.hasSharedContainer
+                     ? "Начните смотреть аниме в Anivibe"
+                     : "При подписи нужен общий App Group для Anivibe и виджета")
+                    .font(.caption2).foregroundStyle(.secondary)
             }
+            .multilineTextAlignment(.center)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
-    private var limit: Int {
+    @ViewBuilder private func layout(_ item: WidgetSnapshot.Item) -> some View {
         switch family {
-        case .systemSmall: return 1
-        case .systemMedium: return 2
-        default: return 4
-        }
-    }
-}
-
-/// Пустое состояние: библиотека ещё ничего не смотрит.
-private struct EmptyWidgetView: View {
-    var body: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "play.circle")
-                .font(.title)
-                .foregroundStyle(WidgetTheme.secondaryText)
-            Text("Продолжить просмотр")
-                .font(.caption.weight(.medium))
-                .multilineTextAlignment(.center)
-            Text("Здесь появятся ваши серии")
-                .font(.caption2)
-                .foregroundStyle(WidgetTheme.secondaryText)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-/// Small: один тайтл с постером и прогрессом.
-private struct SmallWidgetView: View {
-    let item: WidgetSnapshot.Item
-
-    var body: some View {
-        if let url = WidgetSnapshot.deepLink(for: item.id) {
-            Link(destination: url) { content }
-        } else {
-            content
-        }
-    }
-
-    private var content: some View {
-        HStack(spacing: 12) {
-            WidgetPoster(url: item.coverURL, cornerRadius: 10)
-                .frame(width: 58)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(item.title)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(3)
-                Text("Серия \(item.episode)")
-                    .font(.caption2)
-                    .foregroundStyle(WidgetTheme.secondaryText)
-                WidgetProgressBar(value: item.safeProgress)
-            }
-            Spacer(minLength: 0)
-        }
-    }
-}
-
-/// Medium и Large: список тайтлов.
-private struct ListWidgetView: View {
-    let items: [WidgetSnapshot.Item]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Продолжить просмотр")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(WidgetTheme.secondaryText)
-            ForEach(items) { item in
-                row(item)
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
-    @ViewBuilder private func row(_ item: WidgetSnapshot.Item) -> some View {
-        if let url = WidgetSnapshot.deepLink(for: item.id) {
-            Link(destination: url) { rowContent(item) }
-        } else {
-            rowContent(item)
-        }
-    }
-
-    private func rowContent(_ item: WidgetSnapshot.Item) -> some View {
-        HStack(spacing: 10) {
-            WidgetPoster(url: item.coverURL, cornerRadius: 6)
-                .frame(width: 34)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.title)
-                    .font(.caption.weight(.medium))
-                    .lineLimit(1)
-                WidgetProgressBar(value: item.safeProgress, height: 3)
-            }
-            Spacer(minLength: 0)
-            Text("\(item.episode)")
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(WidgetTheme.secondaryText)
-        }
-    }
-}
-
-/// Постер тайтла. `AsyncImage` в виджете отдаёт уже закэшированную картинку,
-/// а при промахе показывает плоский плейсхолдер — виджет не должен ждать сеть
-/// в момент отрисовки таймлайна.
-private struct WidgetPoster: View {
-    let url: URL?
-    var cornerRadius: CGFloat = 8
-
-    var body: some View {
-        Color.clear
-            .aspectRatio(WidgetTheme.posterAspect, contentMode: .fit)
-            .overlay {
-                if let url {
-                    AsyncImage(url: url) { phase in
-                        switch phase {
-                        case .success(let image): image.resizable().scaledToFill()
-                        default: placeholder
-                        }
-                    }
-                } else {
-                    placeholder
+        case .systemMedium:
+            HStack(spacing: 14) {
+                poster.frame(width: 80)
+                VStack(alignment: .leading, spacing: 6) {
+                    heading
+                    Spacer(minLength: 0)
+                    details(item)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-    }
-
-    private var placeholder: some View {
-        Rectangle().fill(WidgetTheme.progressTrack)
-    }
-}
-
-/// Плоский индикатор прогресса: без градиентов и теней.
-private struct WidgetProgressBar: View {
-    let value: Double
-    var height: CGFloat = 4
-
-    var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(WidgetTheme.progressTrack)
-                Capsule().fill(WidgetTheme.accent)
-                    .frame(width: geo.size.width * value)
+        case .systemLarge:
+            VStack(alignment: .leading, spacing: 12) {
+                heading
+                poster
+                details(item)
+            }
+        default:
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    poster.frame(width: 44, height: 44)
+                    Spacer()
+                    Image(systemName: "play.circle.fill")
+                        .font(.title2).foregroundStyle(WidgetTheme.accent).widgetAccentable()
+                }.accessibilityHidden(true)
+                Spacer(minLength: 0)
+                details(item)
             }
         }
-        .frame(height: height)
-        .accessibilityLabel("Просмотрено \(Int((value * 100).rounded()))%")
+    }
+
+    private var heading: some View {
+        Label("Продолжить", systemImage: "play.fill")
+            .font(.caption.weight(.bold))
+            .foregroundStyle(WidgetTheme.accent)
+            .widgetAccentable()
+    }
+
+    private func details(_ item: WidgetSnapshot.Item) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(item.title)
+                .font(family == .systemSmall ? .subheadline.bold() : .headline)
+                .lineLimit(2)
+                .minimumScaleFactor(0.82)
+            Text(item.subtitle)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(WidgetTheme.secondaryText)
+                .lineLimit(1).minimumScaleFactor(0.75)
+            if item.episodeState == nil {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(WidgetTheme.progressTrack)
+                        Capsule().fill(WidgetTheme.accent)
+                            .frame(width: geo.size.width * item.safeProgress)
+                            .widgetAccentable()
+                    }
+                }
+                .frame(height: 4)
+                .accessibilityHidden(true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var poster: some View {
+        Rectangle().fill(WidgetTheme.progressTrack)
+            .overlay {
+                if let data = entry.snapshot.posterJPEG, let image = UIImage(data: data) {
+                    let artwork = Image(uiImage: image).resizable()
+                    if #available(iOS 18.0, *) {
+                        artwork.widgetAccentedRenderingMode(.desaturated).scaledToFill()
+                    } else {
+                        artwork.scaledToFill()
+                    }
+                } else {
+                    Image(systemName: "film.stack").font(.title3).foregroundStyle(.secondary)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: family == .systemSmall ? 10 : 14, style: .continuous))
+            .accessibilityHidden(true)
     }
 }

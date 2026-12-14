@@ -608,11 +608,17 @@ final class PlayerViewModel {
         }
     }
 
-    func skip(by seconds: Double) {
-        seek(to: currentTime + seconds)
+    func jump(_ jump: PlaybackJump) {
+        guard phase == .ready, !isTornDown else { return }
+        let actual = player.currentTime().seconds
+        let base = isScrubbing || !actual.isFinite || actual < 0 ? currentTime : actual
+        guard let target = jump.target(from: base, duration: duration) else { return }
+        seek(to: target)
     }
 
     func seek(to seconds: Double) {
+        guard seconds.isFinite else { return }
+        cancelCountdown()
         if let sharedWatch { sharedWatch.seek(to: seconds); return }
         performSeek(to: seconds)
     }
@@ -673,6 +679,7 @@ final class PlayerViewModel {
         guard sharedWatch == nil else { return }
         guard !isTornDown, number != episodeNumber || phase != .ready,
               episodes.contains(where: { $0.number == number }) else { return }
+        cancelCountdown()
         saveProgress(force: true)
         player.pause()
         clearItemObservers()
@@ -704,11 +711,12 @@ final class PlayerViewModel {
         countdownTask?.cancel()
         countdownTask = Task { [weak self] in
             for remaining in stride(from: 5, through: 1, by: -1) {
-                await MainActor.run { self?.nextEpisodeCountdown = remaining }
+                guard !Task.isCancelled else { return }
+                self?.nextEpisodeCountdown = remaining
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 if Task.isCancelled { return }
             }
-            await MainActor.run { self?.playNextEpisode() }
+            self?.playNextEpisode()
         }
     }
 

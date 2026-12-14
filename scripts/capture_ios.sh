@@ -13,7 +13,7 @@ for runtime, devices in json.load(sys.stdin)["devices"].items():
     version = tuple(map(int, runtime.split(".iOS-")[1].split("-")))
     for device in devices:
         if device["name"].startswith("iPhone") and version >= (17,):
-            choices.append((version[0] == 18, version, device["name"].endswith(" Pro"), device["udid"]))
+            choices.append((version[0] >= 26, version, device["name"].endswith(" Pro"), device["udid"]))
 print(max(choices)[-1])
 ')
 if [[ "${1:-}" == "boot" ]]; then

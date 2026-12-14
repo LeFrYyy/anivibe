@@ -57,10 +57,11 @@ for relative in ['Config/Anivibe.entitlements', 'Config/AnivibeWidget.entitlemen
     with (ROOT / relative).open('rb') as stream:
         groups.update(plistlib.load(stream).get('com.apple.security.application-groups', []))
 config_text = (ROOT / 'Config/Anivibe.xcconfig').read_text(encoding="utf-8")
-for group in groups:
-    check(f'ANIVIBE_APP_GROUP = {group}' in config_text, 'App Group not declared in Anivibe.xcconfig: ' + group)
-    check(f'"{group}"' in core_snapshot, 'WidgetSnapshot appGroupIdentifier mismatch: ' + group)
-check(len(groups) == 1, 'App and widget must share exactly one App Group')
+check(groups == {'$(ANIVIBE_APP_GROUP)'}, 'Both targets must use ANIVIBE_APP_GROUP')
+check(info['AnivibeAppGroup'] == widget_info['AnivibeAppGroup'] == '$(ANIVIBE_APP_GROUP)',
+      'Both bundles must expose the same App Group to WidgetSnapshotStore')
+group = config_text.split('\nANIVIBE_APP_GROUP = ', 1)[1].splitlines()[0].strip()
+check(group.startswith('group.') and f'"{group}"' in core_snapshot, 'WidgetSnapshot default group mismatch')
 
 # Сгенерированный проект обязан содержать и встраивать расширение.
 pbxproj = (ROOT / 'Anivibe.xcodeproj/project.pbxproj').read_text(encoding="utf-8")

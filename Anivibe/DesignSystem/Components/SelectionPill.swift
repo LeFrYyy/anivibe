@@ -44,7 +44,8 @@ struct PrimaryActionStyle: ButtonStyle {
             .padding(.horizontal, 20)
             .padding(.vertical, 10)
             .frame(minHeight: 48)
-            .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+            .glassControl(in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous),
+                          tint: Theme.accent, fallback: Theme.accent)
             .opacity(isEnabled ? (configuration.isPressed ? 0.84 : 1) : 0.55)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
             .animation(AppMotion.press(reduceMotion: reduceMotion), value: configuration.isPressed)

@@ -5,7 +5,6 @@ struct PlayerControlsView: View {
     @Bindable var model: PlayerViewModel
     let pip: PictureInPictureModel
     let close: () -> Void
-    let showSources: () -> Void
     let showEpisodes: () -> Void
     let showSettings: () -> Void
     let interacted: () -> Void
@@ -57,7 +56,7 @@ struct PlayerControlsView: View {
                 .accessibilityLabel("Повернуть экран")
             }
             if model.phase == .ready { HStack { videoMenu; Spacer() } }
-            if let source = model.source {
+            if let source = model.source, source.isTestContent || source.attribution != nil {
                 HStack(spacing: 6) {
                     Image(systemName: source.isTestContent ? "testtube.2" : "antenna.radiowaves.left.and.right")
                     Text(source.isTestContent ? "Тестовый поток — это не серия «\(model.anime.title.preferred)»" : source.providerName)
@@ -76,28 +75,40 @@ struct PlayerControlsView: View {
 
     // MARK: Center
 
-    private var centerControls: some View {
+    @ViewBuilder private var centerControls: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 12) { transportButtons }
+        } else {
+            transportButtons
+        }
+    }
+
+    private var transportButtons: some View {
         HStack(spacing: 44) {
-            Button { model.skip(by: -10); interacted() } label: {
-                Image(systemName: "gobackward.10").font(.system(size: 30))
+            Button { model.jump(.backward); interacted() } label: {
+                Image(systemName: "gobackward.10").font(.system(size: 25))
                     .frame(width: 44, height: 44)
+                    .glassControl(in: Circle(), fallback: .clear)
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Назад на 10 секунд")
             Button { model.togglePlay(); interacted() } label: {
                 ZStack {
-                    Image(systemName: model.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 44))
+                    Image(systemName: model.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 32))
                         .opacity(model.isBuffering ? 0.35 : 1)
                     if model.isBuffering {
                         ProgressView().controlSize(.large).tint(.white)
                     }
                 }
                 .frame(width: 64, height: 64)
+                .glassControl(in: Circle(), fallback: .clear)
+                .contentShape(Circle())
             }
             .accessibilityLabel(model.isPlaying ? "Пауза" : "Воспроизвести")
-            Button { model.skip(by: 10); interacted() } label: {
-                Image(systemName: "goforward.10").font(.system(size: 30))
+            Button { model.jump(.forward); interacted() } label: {
+                Image(systemName: "goforward.10").font(.system(size: 25))
                     .frame(width: 44, height: 44)
+                    .glassControl(in: Circle(), fallback: .clear)
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Вперёд на 10 секунд")
@@ -107,7 +118,7 @@ struct PlayerControlsView: View {
     // MARK: Bottom
 
     private var bottomBar: some View {
-        VStack(spacing: Theme.Spacing.s) {
+        VStack(spacing: Theme.Spacing.xs) {
             HStack(spacing: Theme.Spacing.m) {
                 Text(TimeFormat.string(model.currentTime)).font(.caption.monospacedDigit())
                 VideoTimelineSlider(model: model, interacted: interacted)
@@ -125,9 +136,23 @@ struct PlayerControlsView: View {
 
     @ViewBuilder private var episodeActions: some View {
         Button(action: showSettings) { controlLabel("Звук и субтитры", systemImage: "captions.bubble") }
-        Button(action: showSources) { controlLabel("Источник", systemImage: "server.rack") }
-        Spacer(minLength: 0)
         Button(action: showEpisodes) { controlLabel("Серии", systemImage: "list.bullet") }
+        Spacer(minLength: 0)
+        Button {
+            model.jump(.opening)
+            interacted()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "forward.fill")
+                Text("Опенинг +1:30").monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 36)
+            .glassControl(in: Capsule(), fallback: Theme.surfaceElevated)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Пропустить опенинг, вперёд на полторы минуты")
         if model.hasNextEpisode {
             Button(action: model.playNextEpisode) {
                 controlLabel("Далее", systemImage: "forward.end.fill")
@@ -156,12 +181,7 @@ struct PlayerControlsView: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 12)
             .frame(height: 36)
-            .background {
-                Capsule().fill(.ultraThinMaterial)
-                    .overlay(Capsule().fill(Theme.accent.opacity(0.5)))
-                    .overlay(Capsule().strokeBorder(.white.opacity(0.25), lineWidth: 1))
-            }
-            .shadow(color: Theme.accent.opacity(0.4), radius: 8, y: 2)
+            .glassControl(in: Capsule(), tint: Theme.accent.opacity(0.35), fallback: Theme.surfaceElevated)
         }
         .accessibilityLabel("Настройки видео: озвучка, качество и скорость")
     }
@@ -281,8 +301,8 @@ private struct VideoTimelineSlider: View {
     var body: some View {
         GeometryReader { geo in
             let width = geo.size.width
-            let height: CGFloat = 6
-            let thumbRadius: CGFloat = 7
+            let height: CGFloat = 4
+            let thumbRadius: CGFloat = 6
 
             ZStack(alignment: .leading) {
                 // Фоновая дорожка
@@ -347,8 +367,8 @@ private struct VideoTimelineSlider: View {
         .accessibilityValue("\(TimeFormat.string(model.currentTime)) из \(TimeFormat.string(model.duration)), прогружено \(Int(bufferedFraction * 100))%")
         .accessibilityAdjustableAction { direction in
             switch direction {
-            case .increment: model.skip(by: 10)
-            case .decrement: model.skip(by: -10)
+            case .increment: model.jump(.forward)
+            case .decrement: model.jump(.backward)
             @unknown default: break
             }
             interacted()

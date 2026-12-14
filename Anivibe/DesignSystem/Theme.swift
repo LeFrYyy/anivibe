@@ -118,4 +118,23 @@ private struct ProfilePanelModifier: ViewModifier {
 
 extension View {
     func profilePanel() -> some View { modifier(ProfilePanelModifier()) }
+
+    func glassControl<S: Shape>(in shape: S, tint: Color? = nil, fallback: Color) -> some View {
+        modifier(GlassControlModifier(shape: shape, tint: tint, fallback: fallback))
+    }
+}
+
+private struct GlassControlModifier<S: Shape>: ViewModifier {
+    let shape: S
+    let tint: Color?
+    let fallback: Color
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *), !reduceTransparency {
+            content.glassEffect(.regular.tint(tint).interactive(), in: shape)
+        } else {
+            content.background(fallback, in: shape)
+        }
+    }
 }

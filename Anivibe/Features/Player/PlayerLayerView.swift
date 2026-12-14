@@ -59,6 +59,7 @@ final class PictureInPictureModel: NSObject, AVPictureInPictureControllerDelegat
 @MainActor
 struct PlayerSurfaceGestures {
     let tap: @MainActor () -> Void
+    let doubleTap: @MainActor (PlaybackJump) -> Void
     let holdBegan: @MainActor () -> Bool
     let holdEnded: @MainActor () -> Void
 }
@@ -81,8 +82,13 @@ struct PlayerLayerView: UIViewRepresentable {
         hold.allowableMovement = CGFloat(PlaybackSpeedBoost.allowableMovement)
         hold.numberOfTouchesRequired = 1
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tap(_:)))
+        let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        doubleTap.require(toFail: hold)
+        tap.require(toFail: doubleTap)
         tap.require(toFail: hold)
         view.addGestureRecognizer(hold)
+        view.addGestureRecognizer(doubleTap)
         view.addGestureRecognizer(tap)
         pip.attach(to: view.playerLayer)
         return view
@@ -107,6 +113,11 @@ struct PlayerLayerView: UIViewRepresentable {
 
         @objc func tap(_ recognizer: UITapGestureRecognizer) {
             if recognizer.state == .ended { gestures.tap() }
+        }
+
+        @objc func doubleTap(_ recognizer: UITapGestureRecognizer) {
+            guard recognizer.state == .ended, let view = recognizer.view, view.bounds.width > 0 else { return }
+            gestures.doubleTap(PlaybackJump.doubleTap(onLeft: recognizer.location(in: view).x < view.bounds.midX))
         }
 
         @objc func hold(_ recognizer: UILongPressGestureRecognizer) {

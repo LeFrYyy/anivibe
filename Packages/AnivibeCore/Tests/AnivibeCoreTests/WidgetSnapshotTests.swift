@@ -29,10 +29,11 @@ final class WidgetSnapshotTests: XCTestCase {
     }
 
     func testSnapshotEncodesAndDecodesWithoutGroup() throws {
-        let snapshot = WidgetSnapshot(continueWatching: [
+        var snapshot = WidgetSnapshot(continueWatching: [
             WidgetSnapshot.Item(id: 7, title: "Frieren", coverURL: URL(string: "https://x/c.jpg"), episode: 2, progress: 0.4)
         ], libraryCount: 12, updatedAt: Date(timeIntervalSince1970: 1_800_000_000))
 
+        snapshot.posterJPEG = Data([1, 2, 3])
         let data = try WidgetSnapshotStore.encoder.encode(snapshot)
         let decoded = try WidgetSnapshotStore.decoder.decode(WidgetSnapshot.self, from: data)
         XCTAssertEqual(decoded, snapshot)
@@ -40,18 +41,39 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(decoded.version, WidgetSnapshot.currentVersion)
     }
 
-    func testSnapshotBuildsFromContinueWatchingAndCapsAtSix() {
-        let items = (1...9).map { index in
-            ContinueWatchingItem(
-                anime: AnimeSnapshot(id: index, title: "Title \(index)"),
-                resume: ResumePoint(animeId: index, episode: index, position: 10, fraction: 0.5, isNextEpisode: false),
-                updatedAt: Date(timeIntervalSince1970: TimeInterval(index))
-            )
-        }
-        let snapshot = WidgetSnapshotStore.make(from: items, libraryCount: 9, now: Date(timeIntervalSince1970: 0))
-        XCTAssertEqual(snapshot.continueWatching.count, 6)
-        XCTAssertEqual(snapshot.continueWatching.map(\.id), [1, 2, 3, 4, 5, 6])
-        XCTAssertEqual(snapshot.libraryCount, 9)
+    func testWidgetTracksFirstVisibleHomeCardAfterNewProgressAndRemoval() async {
+        let repo = LibraryRepository(persistence: InMemoryLibraryPersistence())
+        let first = AnimeSnapshot(id: 1, title: "One", episodeCount: 12)
+        let second = AnimeSnapshot(id: 2, title: "Two", episodeCount: 10)
+        let now = Date()
+        await repo.recordProgress(anime: first, episode: 2, position: 30, duration: 100,
+                                  recordedAt: now.addingTimeInterval(-60))
+        await repo.recordProgress(anime: second, episode: 3, position: 100, duration: 100, recordedAt: now)
+        let home = await repo.viewState()
+        let widget = WidgetSnapshotStore.make(from: home.continueWatching, libraryCount: 2)
+        XCTAssertEqual(widget.continueWatching.map(\.id), [2])
+        XCTAssertEqual(widget.primaryItem?.id, home.continueWatching.first?.id)
+        XCTAssertEqual(widget.primaryItem?.episode, 4)
+        XCTAssertEqual(widget.primaryItem?.episodeState, .next)
+        await repo.setStatus(.dropped, for: second)
+        let remaining = await repo.continueWatching()
+        let updated = WidgetSnapshotStore.make(from: remaining, libraryCount: 2)
+        XCTAssertEqual(updated.primaryItem?.id, 1)
+        XCTAssertEqual(updated.primaryItem?.subtitle, "Серия 2 · 30%")
+        await repo.remove(animeId: 1)
+        let empty = await repo.continueWatching()
+        XCTAssertNil(WidgetSnapshotStore.make(from: empty, libraryCount: 1).primaryItem)
+    }
+
+    func testGroupResolutionAllowsTeamSuffixAndRejectsUnrelatedApps() {
+        let group = "group.com.example.anivibe"
+        let team = group + ".ABCD123456"
+        XCTAssertEqual(WidgetSnapshotStore.groupCandidates(base: group, hostID: "com.example.anivibe.ABCD123456",
+                                                          installerGroups: ["group.other"]), [team, group])
+        XCTAssertEqual(WidgetSnapshotStore.groupCandidates(base: group, hostID: nil,
+                                                          installerGroups: [team, "group.com.example.anivibe2"]), [team, group])
+        XCTAssertEqual(WidgetSnapshotStore.groupCandidates(base: group, hostID: "com.example.anivibe",
+                                                          installerGroups: []), [group])
     }
 
     func testReadFallsBackToEmptyWhenFileMissing() {

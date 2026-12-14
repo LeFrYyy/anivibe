@@ -10,19 +10,25 @@ public struct WidgetSnapshot: Codable, Hashable, Sendable {
 
     /// Один тайтл для отображения в виджете.
     public struct Item: Codable, Hashable, Sendable, Identifiable {
+        public enum EpisodeState: String, Codable, Hashable, Sendable {
+            case next, finished
+        }
         /// ID тайтла AniList — из него строится deep link `anivibe://anime/<id>`.
         public let id: Int
         public let title: String
         public let coverURL: URL?
         public let episode: Int
         public let progress: Double
+        public let episodeState: EpisodeState?
 
-        public init(id: Int, title: String, coverURL: URL? = nil, episode: Int, progress: Double) {
+        public init(id: Int, title: String, coverURL: URL? = nil, episode: Int, progress: Double,
+                    episodeState: EpisodeState? = nil) {
             self.id = id
             self.title = title
             self.coverURL = coverURL
             self.episode = episode
-            self.progress = progress
+            self.progress = progress.isFinite ? min(1, max(0, progress)) : 0
+            self.episodeState = episodeState
         }
 
         /// Прогресс, безопасный для отрисовки (0…1, конечное число).
@@ -31,7 +37,15 @@ public struct WidgetSnapshot: Codable, Hashable, Sendable {
             return min(1, max(0, progress))
         }
 
-        public var percent: Int { Int((safeProgress * 100).rounded()) }
+        public var percent: Int { Int(safeProgress * 100) }
+
+        public var subtitle: String {
+            switch episodeState {
+            case .next: return "Далее · серия \(episode)"
+            case .finished: return "Серия \(episode) просмотрена"
+            case nil: return "Серия \(episode) · \(percent)%"
+            }
+        }
     }
 
     public var version: Int
@@ -40,6 +54,8 @@ public struct WidgetSnapshot: Codable, Hashable, Sendable {
     /// Сколько тайтлов в библиотеке со статусом (для бейджа).
     public var libraryCount: Int
     public var updatedAt: Date
+    /// Small offline copy of the primary item's cover, written atomically with the title.
+    public var posterJPEG: Data?
 
     public init(version: Int = WidgetSnapshot.currentVersion, continueWatching: [Item] = [],
                 libraryCount: Int = 0, updatedAt: Date = Date()) {
@@ -51,7 +67,7 @@ public struct WidgetSnapshot: Codable, Hashable, Sendable {
 
     public static let empty = WidgetSnapshot()
 
-    /// Первый тайтл для отрисовки (например, в small-семействе).
+    /// Все размеры виджета совпадают с первой карточкой на главной.
     public var primaryItem: Item? { continueWatching.first }
 
     /// deep link для тайтла: `anivibe://anime/<id>`.
@@ -71,12 +87,32 @@ public struct WidgetSnapshot: Codable, Hashable, Sendable {
 /// Общий файл обмена между приложением и виджетом (App Group).
 public enum WidgetSnapshotStore {
     /// Идентификатор App Group. Должен совпадать в обоих таргетах.
-    public static let appGroupIdentifier = "group.com.example.anivibe"
+    public static let appGroupIdentifier = Bundle.main.object(forInfoDictionaryKey: "AnivibeAppGroup") as? String
+        ?? "group.com.example.anivibe"
     public static let filename = "widget-snapshot.json"
 
     /// Каталог App Group. `nil`, если App Group не настроен (например, в тестах).
     public static func directory(fileManager: FileManager = .default) -> URL? {
-        fileManager.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier)
+        let bundle = Bundle.main
+        let host = bundle.bundleURL.pathExtension == "appex"
+            ? Bundle(url: bundle.bundleURL.deletingLastPathComponent().deletingLastPathComponent()) ?? bundle
+            : bundle
+        let groups = host.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] ?? []
+        for id in groupCandidates(base: appGroupIdentifier, hostID: host.bundleIdentifier, installerGroups: groups) {
+            if let url = fileManager.containerURL(forSecurityApplicationGroupIdentifier: id) { return url }
+        }
+        return nil
+    }
+
+    // Some installers append the signing team to both the app ID and the group ID.
+    // Only try variants of our own group. iOS still checks the signed entitlement.
+    static func groupCandidates(base: String, hostID: String?, installerGroups: [String]) -> [String] {
+        var groups = installerGroups.filter { $0 == base || $0.hasPrefix(base + ".") }
+        if let hostID, ("group." + hostID).hasPrefix(base + "."), !groups.contains("group." + hostID) {
+            groups.append("group." + hostID)
+        }
+        if !groups.contains(base) { groups.append(base) }
+        return groups
     }
 
     public static func fileURL(fileManager: FileManager = .default) -> URL? {
@@ -120,9 +156,11 @@ public enum WidgetSnapshotStore {
     public static func make(from items: [ContinueWatchingItem], libraryCount: Int, now: Date = Date()) -> WidgetSnapshot {
         // `Item` вложен в `WidgetSnapshot`, а мы находимся в `WidgetSnapshotStore` —
         // здесь нужен полный квалификатор, иначе «cannot find 'Item' in scope».
-        let mapped: [WidgetSnapshot.Item] = items.prefix(6).map { item in
+        let mapped: [WidgetSnapshot.Item] = items.prefix(1).map { item in
             WidgetSnapshot.Item(id: item.anime.id, title: item.anime.title, coverURL: item.anime.coverURL,
-                                episode: item.resume.episode, progress: item.resume.fraction)
+                                episode: item.resume.episode, progress: item.resume.fraction,
+                                episodeState: item.resume.isFinishedSourceEpisode ? .finished :
+                                    (item.resume.isNextEpisode ? .next : nil))
         }
         return WidgetSnapshot(continueWatching: mapped, libraryCount: libraryCount, updatedAt: now)
     }

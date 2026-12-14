@@ -58,9 +58,12 @@ class WidgetSourceTests(unittest.TestCase):
         # Виджет не должен ходить в сеть сам: только локальный снимок из App Group.
         self.assertNotIn("URLSession", widget)
         self.assertNotIn("AniListCatalogService", widget)
-        # Каждый элемент открывается deep link'ом на детали тайтла.
-        self.assertIn("Link(destination:", widget)
-        self.assertIn("WidgetSnapshot.deepLink(for:", widget)
+        # All three sizes have a single destination, including the small family.
+        self.assertIn("entry.snapshot.primaryItem", widget)
+        self.assertIn(".widgetURL(WidgetSnapshot.deepLink(for: item.id))", widget)
+        self.assertIn("item.safeProgress", widget)
+        self.assertNotIn("AsyncImage", widget)
+        self.assertIn("entry.snapshot.posterJPEG", widget)
 
     def test_app_publishes_snapshot_after_library_refresh(self):
         store = source("Anivibe/Core/LibraryStore.swift")
@@ -79,12 +82,13 @@ class WidgetSourceTests(unittest.TestCase):
 
     def test_snapshot_store_uses_shared_app_group_and_stays_offline(self):
         snapshot = source("Packages/AnivibeCore/Sources/AnivibeCore/Models/WidgetSnapshot.swift")
-        self.assertIn("containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier)", snapshot)
+        self.assertIn("groupCandidates(base: appGroupIdentifier", snapshot)
+        self.assertIn("containerURL(forSecurityApplicationGroupIdentifier: id)", snapshot)
         self.assertIn("anivibe://anime/", snapshot)
         self.assertIn("dateEncodingStrategy = .iso8601", snapshot)
         self.assertIn("dateDecodingStrategy = .iso8601", snapshot)
         # Снимок ограничен, чтобы не раздувать файл в App Group.
-        self.assertIn("prefix(", snapshot)
+        self.assertIn("items.prefix(1)", snapshot)
 
     def test_deep_link_route_parses_only_our_scheme(self):
         snapshot = source("Packages/AnivibeCore/Sources/AnivibeCore/Models/WidgetSnapshot.swift")
@@ -93,14 +97,13 @@ class WidgetSourceTests(unittest.TestCase):
         self.assertIn("WidgetSnapshot.animeID(from: url)", router)
 
     def test_app_group_matches_across_entitlements_and_configuration(self):
-        groups = set()
         for relative in ("Config/Anivibe.entitlements", "Config/AnivibeWidget.entitlements"):
             with (ROOT / relative).open("rb") as stream:
-                groups.update(plistlib.load(stream).get("com.apple.security.application-groups", []))
-        self.assertEqual(len(groups), 1, "App and widget must share exactly one App Group")
-        group = groups.pop()
-        self.assertIn(f"ANIVIBE_APP_GROUP = {group}", source("Config/Anivibe.xcconfig"))
-        self.assertIn(f'"{group}"', source("Packages/AnivibeCore/Sources/AnivibeCore/Models/WidgetSnapshot.swift"))
+                self.assertEqual(plistlib.load(stream)["com.apple.security.application-groups"], ["$(ANIVIBE_APP_GROUP)"])
+        for relative in ("Config/Info.plist", "Config/AnivibeWidget-Info.plist"):
+            self.assertEqual(plistlib.loads((ROOT / relative).read_bytes())["AnivibeAppGroup"], "$(ANIVIBE_APP_GROUP)")
+        self.assertIn("ANIVIBE_APP_GROUP = group.", source("Config/Anivibe.xcconfig"))
+        self.assertIn("scripts/prepare_resigning.py", source(".github/workflows/ios.yml"))
 
     def test_snapshot_store_qualifies_the_nested_item_type(self):
         # `Item` вложен в `WidgetSnapshot`, а фабрика живёт в `WidgetSnapshotStore`.
