@@ -30,6 +30,7 @@ enum LibrarySection: Hashable, CaseIterable, Identifiable {
 struct LibraryView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .subheadline) private var sectionPickerHeight: CGFloat = 60
     @State private var section: LibrarySection = .list(.watching)
     @State private var search = ""
     @State private var confirmClear = false
@@ -63,6 +64,8 @@ struct LibraryView: View {
         Group {
             VStack(spacing: 0) {
                 sectionPicker
+                    .frame(height: sectionPickerHeight)
+                    .background(Theme.background)
                 ZStack {
                     content
                         .id(section)
@@ -128,7 +131,7 @@ struct LibraryView: View {
                 }
                 .animation(AppMotion.selection(reduceMotion: reduceMotion), value: section)
                 .padding(.horizontal, Theme.Spacing.l)
-                .padding(.vertical, Theme.Spacing.s)
+                .frame(maxHeight: .infinity)
             }
             .onChange(of: section, initial: true) { previous, selected in
                 withAnimation(AppMotion.selection(reduceMotion: reduceMotion || previous == selected)) {

@@ -15,8 +15,8 @@ enum AppMotion {
         reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.9)
     }
 
-    static func fade(reduceMotion: Bool) -> Animation? {
-        reduceMotion ? nil : .easeOut(duration: 0.18)
+    static func fade(reduceMotion: Bool, duration: Double = 0.18) -> Animation? {
+        reduceMotion ? nil : .easeOut(duration: duration)
     }
 
     static let hudPulseStep: Animation = .easeInOut(duration: 0.42)

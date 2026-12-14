@@ -124,6 +124,7 @@ struct PlayerControlsView: View {
                 VideoTimelineSlider(model: model, interacted: interacted)
                 Text(model.duration > 0 ? TimeFormat.string(model.duration) : "--:--").font(.caption.monospacedDigit())
             }
+            .offset(y: 2)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Theme.Spacing.l) { episodeActions }
                     .labelStyle(.titleAndIcon)

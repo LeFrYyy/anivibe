@@ -66,6 +66,8 @@ struct PlayerSurfaceGestures {
 
 /// Поверхность видео (AVPlayerLayer) для SwiftUI.
 struct PlayerLayerView: UIViewRepresentable {
+    static let doubleTapWindow: Duration = .milliseconds(260)
+
     let player: AVPlayer
     let pip: PictureInPictureModel
     let gestures: PlayerSurfaceGestures
@@ -82,13 +84,8 @@ struct PlayerLayerView: UIViewRepresentable {
         hold.allowableMovement = CGFloat(PlaybackSpeedBoost.allowableMovement)
         hold.numberOfTouchesRequired = 1
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tap(_:)))
-        let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap(_:)))
-        doubleTap.numberOfTapsRequired = 2
-        doubleTap.require(toFail: hold)
-        tap.require(toFail: doubleTap)
         tap.require(toFail: hold)
         view.addGestureRecognizer(hold)
-        view.addGestureRecognizer(doubleTap)
         view.addGestureRecognizer(tap)
         pip.attach(to: view.playerLayer)
         return view
@@ -108,21 +105,33 @@ struct PlayerLayerView: UIViewRepresentable {
     final class Coordinator: NSObject {
         var gestures: PlayerSurfaceGestures
         private var holding = false
+        private let clock = ContinuousClock()
+        private var previousTap: (time: ContinuousClock.Instant, location: CGPoint)?
 
         init(gestures: PlayerSurfaceGestures) { self.gestures = gestures }
 
         @objc func tap(_ recognizer: UITapGestureRecognizer) {
-            if recognizer.state == .ended { gestures.tap() }
-        }
-
-        @objc func doubleTap(_ recognizer: UITapGestureRecognizer) {
             guard recognizer.state == .ended, let view = recognizer.view, view.bounds.width > 0 else { return }
-            gestures.doubleTap(PlaybackJump.doubleTap(onLeft: recognizer.location(in: view).x < view.bounds.midX))
+            let now = clock.now
+            let location = recognizer.location(in: view)
+            let onLeft = location.x < view.bounds.midX
+            if let previousTap, previousTap.time.duration(to: now) <= PlayerLayerView.doubleTapWindow,
+               (previousTap.location.x < view.bounds.midX) == onLeft,
+               hypot(location.x - previousTap.location.x, location.y - previousTap.location.y) <= 56 {
+                self.previousTap = nil
+                gestures.doubleTap(PlaybackJump.doubleTap(onLeft: onLeft))
+            } else {
+                previousTap = (now, location)
+                // Respond on finger-up while a second tap can still become a seek.
+                gestures.tap()
+            }
         }
 
         @objc func hold(_ recognizer: UILongPressGestureRecognizer) {
             switch recognizer.state {
-            case .began: holding = gestures.holdBegan()
+            case .began:
+                previousTap = nil
+                holding = gestures.holdBegan()
             case .ended, .cancelled, .failed: endHold()
             default: break // Movement after recognition never becomes a seek or tap.
             }

@@ -76,6 +76,8 @@ private struct PlayerContent: View {
     @State private var showSources = false
     @State private var showEpisodes = false
     @State private var jumpFeedback: JumpFeedback?
+    @State private var controlsWereVisibleBeforeTap = false
+    @State private var revealedByTap: UUID?
 
     private struct JumpFeedback: Identifiable {
         let id = UUID()
@@ -85,7 +87,8 @@ private struct PlayerContent: View {
     var body: some View {
         ZStack {
             PlayerLayerView(player: model.player, pip: pip, gestures: PlayerSurfaceGestures(
-                tap: toggleControls, doubleTap: jump, holdBegan: beginSpeedBoost, holdEnded: model.endSpeedBoost))
+                tap: handleSurfaceTap, doubleTap: handleSurfaceDoubleTap,
+                holdBegan: beginSpeedBoost, holdEnded: model.endSpeedBoost))
                 .ignoresSafeArea()
                 .accessibilityAction { toggleControls() }
                 .accessibilityLabel("Видео")
@@ -113,6 +116,7 @@ private struct PlayerContent: View {
                                    showEpisodes: { showEpisodes = true },
                                    showSettings: { showSettings = true },
                                    interacted: scheduleHide)
+                    .allowsHitTesting(revealedByTap == nil)
                     .transition(.opacity)
             }
 
@@ -154,7 +158,7 @@ private struct PlayerContent: View {
         }
         .animation(AppMotion.fade(reduceMotion: reduceMotion), value: model.isSpeedBoosted)
         .sensoryFeedback(.impact(weight: .light), trigger: model.isSpeedBoosted) { _, active in active }
-        .animation(AppMotion.fade(reduceMotion: reduceMotion), value: controlsVisible)
+        .animation(AppMotion.fade(reduceMotion: reduceMotion, duration: 0.10), value: controlsVisible)
         .animation(AppMotion.panel(reduceMotion: reduceMotion), value: model.nextEpisodeCountdown != nil)
         .sheet(item: $webPlayback) { request in
             NavigationStack {
@@ -189,6 +193,11 @@ private struct PlayerContent: View {
             scheduleHide()
         }
         .onChange(of: pip.isActive) { _, active in if active { model.endSpeedBoost() } }
+        .task(id: revealedByTap) {
+            guard let tap = revealedByTap else { return }
+            do { try await Task.sleep(for: PlayerLayerView.doubleTapWindow) } catch { return }
+            if revealedByTap == tap { revealedByTap = nil }
+        }
         .onAppear { scheduleHide() }
         .onDisappear { hideTask?.cancel(); model.endSpeedBoost() }
     }
@@ -224,12 +233,26 @@ private struct PlayerContent: View {
         }
     }
 
-    private func jump(_ direction: PlaybackJump) {
+    private func handleSurfaceTap() {
+        controlsWereVisibleBeforeTap = controlsVisible
+        toggleControls()
+        // Let the video receive a second tap even if controls appeared under the finger.
+        revealedByTap = !controlsWereVisibleBeforeTap && controlsVisible && model.phase == .ready ? UUID() : nil
+    }
+
+    private func handleSurfaceDoubleTap(_ direction: PlaybackJump) {
+        revealedByTap = nil
         guard scenePhase == .active, model.phase == .ready, !model.isSpeedBoosted,
               !pip.isActive, webPlayback == nil, !showEpisodes, !showSettings, !showSources else { return }
+        if controlsWereVisibleBeforeTap {
+            controls.interact(at: Date(), blocked: interactionBlocked || !model.isPlaying)
+            scheduleHide()
+        } else {
+            hideTask?.cancel()
+            controls.hide()
+        }
         model.jump(direction)
         jumpFeedback = JumpFeedback(jump: direction)
-        if controlsVisible { scheduleHide() }
     }
 
     private func beginSpeedBoost() -> Bool {
