@@ -28,7 +28,7 @@ def prepare(app):
             output.write_bytes(plistlib.dumps(entitlements))
             subprocess.run(["codesign", "--force", "--sign", "-", "--entitlements", str(output),
                             str(bundle)], check=True)
-            signed = subprocess.check_output(["codesign", "--display", "--entitlements", "-", str(bundle)])
+            signed = subprocess.check_output(["codesign", "--display", "--xml", "--entitlements", "-", str(bundle)])
             if plistlib.loads(signed)[key] != [group]:
                 raise ValueError("Missing embedded App Group")
             print(target, info["DTSDKName"], group)
