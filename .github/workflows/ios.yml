@@ -17,7 +17,7 @@ concurrency:
 jobs:
   test:
     name: AnivibeCore tests
-    runs-on: macos-26-intel
+    runs-on: macos-15-intel
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     timeout-minutes: 30
@@ -149,7 +149,7 @@ jobs:
   build:
     needs: [test, database, avatar]
     name: Compile iOS and package IPA
-    runs-on: macos-26-intel
+    runs-on: macos-15-intel
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     timeout-minutes: 45
@@ -167,25 +167,6 @@ jobs:
           ANIVIBE_KODIK_TOKEN: ${{ secrets.ANIVIBE_KODIK_TOKEN }}
           ANIVIBE_MANIFEST_URL: ${{ secrets.ANIVIBE_MANIFEST_URL }}
         run: python3 scripts/write_ci_config.py
-      - name: Compile Debug for iOS Simulator
-        shell: bash
-        run: |
-          set -o pipefail
-          xcodebuild build \
-            -project Anivibe.xcodeproj \
-            -scheme Anivibe \
-            -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build-simulator \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            2>&1 | tee simulator-build.log
-      - name: Start clean simulator for manual screenshots
-        if: github.event_name == 'workflow_dispatch'
-        continue-on-error: true
-        timeout-minutes: 2
-        run: bash scripts/capture_ios.sh boot
       - name: Compile Release for iPhone
         shell: bash
         run: |
@@ -250,26 +231,12 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
-      - name: Capture iPhone screens on manual builds
-        if: github.event_name == 'workflow_dispatch'
-        continue-on-error: true
-        timeout-minutes: 10
-        run: bash scripts/capture_ios.sh
-      - name: Upload simulator screenshots
-        if: always() && github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
-        with:
-          name: Anivibe-screens
-          path: screenshots/*.png
-          retention-days: 7
-          if-no-files-found: warn
       - name: Save build logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ios-build-logs
           path: |
-            simulator-build.log
             xcodebuild.log
           if-no-files-found: warn
           retention-days: 7
