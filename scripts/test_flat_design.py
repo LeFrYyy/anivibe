@@ -86,6 +86,16 @@ class UIContractTests(unittest.TestCase):
         self.assertIn("Label(title, systemImage: systemImage)", bottom)
         self.assertIn(".frame(minWidth: 44, minHeight: 44)", bottom)
 
+    def test_library_sections_are_reachable_independently_of_the_scrolling_list(self):
+        library = source("Anivibe/Features/Library/LibraryView.swift")
+        body = library.split("private var libraryContent:", 1)[1].split("private var sectionCounts:", 1)[0]
+        self.assertIn("ToolbarItem(placement: .topBarTrailing)", body)
+        self.assertIn('Picker("Раздел библиотеки", selection: $section)', body)
+        self.assertEqual(body.count("ForEach(LibrarySection.allCases)"), 2)
+        self.assertIn("sectionPicker(counts: counts)", body)
+        self.assertIn("proxy.scrollTo(selected.id", body)
+        self.assertNotIn(".navigationBarDrawer", body)
+
     def test_pinned_library_and_disabled_folders_respect_preferences(self):
         home = source("Anivibe/Features/Home/HomeView.swift")
         self.assertIn("if env.settings.libraryPinned { pinnedLibrary }", home)

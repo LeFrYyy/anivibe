@@ -30,9 +30,9 @@ enum LibrarySection: Hashable, CaseIterable, Identifiable {
 struct LibraryView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .subheadline) private var sectionPickerHeight: CGFloat = 60
     @State private var section: LibrarySection = .list(.watching)
     @State private var search = ""
+    @FocusState private var searchFocused: Bool
     @State private var confirmClear = false
     @State private var undoMessage: String?
     @State private var undoRestore: (() async -> Void)?
@@ -61,24 +61,37 @@ struct LibraryView: View {
     }
 
     private var libraryContent: some View {
-        Group {
+        let counts = sectionCounts
+        return Group {
             VStack(spacing: 0) {
-                sectionPicker
-                    .frame(height: sectionPickerHeight)
-                    .background(Theme.background)
+                // Keep both rows outside the list and the collapsible navigation drawer.
+                VStack(spacing: Theme.Spacing.xs) {
+                    searchField
+                    if #available(iOS 26.0, *) {
+                        sectionPicker(counts: counts)
+                            .scrollEdgeEffectHidden(true, for: .vertical)
+                    } else {
+                        sectionPicker(counts: counts)
+                    }
+                }
+                .padding(.vertical, Theme.Spacing.xs)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
+                .zIndex(1)
                 ZStack {
                     content
                         .id(section)
                         .transition(.opacity)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
+                .refreshable { await library.refresh() }
                 .animation(AppMotion.fade(reduceMotion: reduceMotion), value: section)
                 .scrollDismissesKeyboard(.interactively)
             }
-            .refreshable { await library.refresh() }
             .screenBackground()
             .navigationTitle("Библиотека")
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск в разделе")
             // Лёгкий отклик на любую правку библиотеки: добавление, оценку,
             // избранное. Триггер — счётчик в сторе, поэтому вызывается один раз
             // на мутацию, а не из каждой кнопки.
@@ -104,19 +117,64 @@ struct LibraryView: View {
                 search = ""
             }
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Раздел библиотеки", selection: $section) {
+                            ForEach(LibrarySection.allCases) { item in
+                                Text("\(item.title) · \(counts[item, default: 0])").tag(item)
+                            }
+                        }
+                        .pickerStyle(.inline)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("Разделы")
+                            Image(systemName: "chevron.down").font(.caption.bold())
+                        }
+                    }
+                    .accessibilityLabel("Разделы библиотеки")
+                    .accessibilityValue(section.title)
+                }
                 if section == .history && !library.snapshot.history.isEmpty {
-                    Button("Очистить") { confirmClear = true }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Очистить историю", systemImage: "trash") { confirmClear = true }
+                            .labelStyle(.iconOnly)
+                    }
                 }
             }
+            .onChange(of: section) { _, _ in searchFocused = false }
             .confirmationDialog("Очистить всю историю просмотров?", isPresented: $confirmClear, titleVisibility: .visible) {
                 Button("Очистить", role: .destructive) { Task { await library.clearHistory() } }
             }
         }
     }
 
-    private var sectionPicker: some View {
-        let counts = sectionCounts
-        return ScrollViewReader { proxy in
+    private var searchField: some View {
+        HStack(spacing: Theme.Spacing.s) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Theme.textSecondary)
+                .accessibilityHidden(true)
+            TextField("Поиск в разделе", text: $search)
+                .focused($searchFocused)
+                .submitLabel(.search)
+                .onSubmit { searchFocused = false }
+                .frame(minHeight: 44)
+            if !search.isEmpty {
+                Button {
+                    search = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Очистить поиск")
+            }
+        }
+        .padding(.leading, Theme.Spacing.l)
+        .background(Theme.surfaceElevated, in: Capsule())
+        .padding(.horizontal, Theme.Spacing.l)
+    }
+
+    private func sectionPicker(counts: [LibrarySection: Int]) -> some View {
+        ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Theme.Spacing.s) {
                     ForEach(LibrarySection.allCases) { item in
@@ -126,16 +184,18 @@ struct LibraryView: View {
                             SelectionPill(title: item.title, count: counts[item, default: 0], selected: section == item)
                         }
                         .buttonStyle(PosterPressStyle())
-                        .id(item)
+                        .fixedSize()
                     }
                 }
                 .animation(AppMotion.selection(reduceMotion: reduceMotion), value: section)
                 .padding(.horizontal, Theme.Spacing.l)
-                .frame(maxHeight: .infinity)
             }
+            .frame(minHeight: 44)
             .onChange(of: section, initial: true) { previous, selected in
+                // The default selection is already in view. Avoid scrolling during initial layout.
+                if previous == selected && (selected == .all || selected == .list(.watching)) { return }
                 withAnimation(AppMotion.selection(reduceMotion: reduceMotion || previous == selected)) {
-                    proxy.scrollTo(selected, anchor: .center)
+                    proxy.scrollTo(selected.id, anchor: .center)
                 }
             }
         }

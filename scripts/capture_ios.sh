@@ -33,12 +33,41 @@ capture() {
     xcrun simctl io "$device" screenshot "screenshots/$tab-$mode.png"
 }
 
+capture library light 10
 capture home dark 24
 capture catalog dark 16
-capture library light 4
 capture profile dark 5
 capture home light 10
 # Exercise the same navigation route as the widget.
 xcrun simctl openurl "$device" "anivibe://anime/16498"
 sleep 12
 xcrun simctl io "$device" screenshot "screenshots/details-light.png"
+
+# A populated library uses List, while an empty one uses ContentUnavailableView.
+# Exercise the populated layout only in the clean CI simulator's guest account.
+if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    xcrun simctl terminate "$device" "$bundle"
+    container=$(xcrun simctl get_app_container "$device" "$bundle" data)
+    python3 - "$container" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+library = Path(sys.argv[1]) / "Library/Application Support/Anivibe/library.json"
+library.parent.mkdir(parents=True, exist_ok=True)
+entries = [
+    dict(anime=dict(id=i, title=f"Тестовый тайтл {i}", episodeCount=12),
+         status="watching" if i <= 12 else "planned", isFavorite=i == 1,
+         isDeleted=False, updatedAt=f"2026-01-{i:02}T00:00:00Z")
+    for i in range(1, 16)
+]
+with library.open("x", encoding="utf-8") as file:
+    json.dump(dict(version=2, entries=entries, progress=[], history=[]), file)
+with library.with_name("background.jpg").open("xb") as background:
+    background.write(Path("docs/community-media-preview.jpg").read_bytes())
+PY
+    SIMCTL_CHILD_ANIVIBE_PREVIEW_TAB=library xcrun simctl launch "$device" "$bundle" \
+        -settings.appearance dark -settings.accentHex FF8A24 -AppleLanguages '(ru)' -AppleLocale ru_RU
+    sleep 6
+    xcrun simctl io "$device" screenshot "screenshots/library-dark.png"
+fi
