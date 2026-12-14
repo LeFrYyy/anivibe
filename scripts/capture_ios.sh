@@ -33,7 +33,7 @@ capture() {
     xcrun simctl io "$device" screenshot "screenshots/$tab-$mode.png"
 }
 
-capture library light 10
+capture library light 22
 capture home dark 24
 capture catalog dark 16
 capture profile dark 5
@@ -68,6 +68,6 @@ with library.with_name("background.jpg").open("xb") as background:
 PY
     SIMCTL_CHILD_ANIVIBE_PREVIEW_TAB=library xcrun simctl launch "$device" "$bundle" \
         -settings.appearance dark -settings.accentHex FF8A24 -AppleLanguages '(ru)' -AppleLocale ru_RU
-    sleep 6
+    sleep 18
     xcrun simctl io "$device" screenshot "screenshots/library-dark.png"
 fi
